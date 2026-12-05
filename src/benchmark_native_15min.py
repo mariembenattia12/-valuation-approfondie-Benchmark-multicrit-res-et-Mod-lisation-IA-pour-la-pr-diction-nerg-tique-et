@@ -82,12 +82,16 @@ def _make_windows(
     features = frame[FEATURES].to_numpy(dtype=np.float32)
     targets = frame[TARGETS].to_numpy(dtype=np.float32)
     timestamps = frame["timestamp"].to_numpy()
+    timestamp_steps = np.diff(timestamps)
+    expected_step = np.timedelta64(15, "m")
     x_rows: list[np.ndarray] = []
     y_rows: list[np.ndarray] = []
     target_times: list[np.ndarray] = []
     for start in range(0, len(frame) - window_size - horizon + 1, stride):
         input_end = start + window_size
         target_end = input_end + horizon
+        if not np.all(timestamp_steps[start : target_end - 1] == expected_step):
+            continue
         x_rows.append(features[start:input_end])
         y_rows.append(targets[input_end:target_end])
         target_times.append(timestamps[input_end:target_end])

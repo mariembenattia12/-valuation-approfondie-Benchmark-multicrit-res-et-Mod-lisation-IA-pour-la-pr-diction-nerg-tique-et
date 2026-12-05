@@ -30,6 +30,30 @@ class PhaseCorrectionTests(unittest.TestCase):
         self.assertEqual(pd.Timestamp(target_times[0, 0]), pd.Timestamp("2026-01-08 00:00"))
         self.assertEqual(pd.Timestamp(target_times[0, -1]), pd.Timestamp("2026-01-08 23:45"))
 
+    def test_native_windows_exclude_source_gaps(self):
+        window_size = 672
+        horizon = 96
+        periods = 2 * (window_size + horizon)
+        timestamps = pd.date_range("2026-01-01", periods=periods, freq="15min")
+        timestamps = timestamps.to_numpy().copy()
+        timestamps[window_size + horizon :] += np.timedelta64(15, "m")
+        frame = pd.DataFrame({"timestamp": timestamps})
+        for index, column in enumerate(FEATURES):
+            frame[column] = np.arange(periods, dtype=float) + index
+
+        x, y, target_times = _make_windows(
+            frame,
+            window_size=window_size,
+            horizon=horizon,
+            stride=window_size + horizon,
+        )
+
+        self.assertEqual(x.shape, (2, window_size, len(FEATURES)))
+        self.assertEqual(y.shape, (2, horizon, 4))
+        self.assertTrue(
+            np.all(np.diff(target_times, axis=1) == np.timedelta64(15, "m"))
+        )
+
     def test_sparse_predictions_are_interpolated_on_target_grid(self):
         sparse = pd.DataFrame(
             {
