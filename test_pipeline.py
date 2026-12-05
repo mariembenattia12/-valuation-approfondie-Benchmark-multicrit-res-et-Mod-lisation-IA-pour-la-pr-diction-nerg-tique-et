@@ -14,6 +14,7 @@ from pipeline import (
     _stuck_active_counter_mask,
     _impute_gaps,
     _calendar_features,
+    load_holiday_dates,
     load_exports,
     _parse_timestamps,
     prepare_dataset,
@@ -98,11 +99,26 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(features.iloc[1]["is_nonworking_day"], 0.0)
 
     def test_end_of_day_timestamp_is_next_midnight(self):
-        dates = pd.Series(["02-04-2023", "2023-11-02 00:00:00"])
-        times = pd.Series(["24:00:00", "00:15:00"])
+        dates = pd.Series(["02-04-2023", "2023-11-02 00:00:00", "2023/11/03"])
+        times = pd.Series(["24:00:00", "00:15:00", "00:00:00"])
         parsed = _parse_timestamps(dates, times)
         self.assertEqual(parsed.iloc[0], pd.Timestamp("2023-04-03 00:00:00"))
         self.assertEqual(parsed.iloc[1], pd.Timestamp("2023-11-02 00:15:00"))
+        self.assertEqual(parsed.iloc[2], pd.Timestamp("2023-11-03 00:00:00"))
+
+    def test_holiday_dates_accept_iso_and_european_formats(self):
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".csv", encoding="utf-8", delete=False
+        ) as file:
+            file.write("date\n2023-11-02\n03-11-2023\n")
+            path = Path(file.name)
+        try:
+            self.assertEqual(
+                load_holiday_dates(path),
+                {pd.Timestamp("2023-11-02").date(), pd.Timestamp("2023-11-03").date()},
+            )
+        finally:
+            path.unlink()
 
     def test_load_exports_from_zip_archive(self):
         csv = (

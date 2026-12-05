@@ -118,8 +118,29 @@ def _column_map(source: ExportSource, meter: str) -> dict[str, str]:
     return result
 
 
+def _parse_mixed_dates(values: pd.Series) -> pd.Series:
+    """Parse les dates SINERT européennes et les dates ISO sans ambiguïté.
+
+    Les exports historiques utilisent généralement ``DD-MM-YYYY``, tandis que
+    les fichiers de configuration/calendrier peuvent utiliser ``YYYY-MM-DD``.
+    ``dayfirst=True`` appliqué à toute la série transforme incorrectement une
+    date ISO comme ``2023-11-02`` en 11 février 2023 ; le format est donc choisi
+    ligne par ligne selon la position de l'année.
+    """
+
+    text = values.astype("string").str.strip()
+    iso_format = text.str.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:\D|$)", na=False)
+    iso_dates = pd.to_datetime(
+        text.where(iso_format), format="mixed", dayfirst=False, errors="coerce"
+    )
+    european_dates = pd.to_datetime(
+        text.where(~iso_format), format="mixed", dayfirst=True, errors="coerce"
+    )
+    return iso_dates.fillna(european_dates)
+
+
 def _parse_timestamps(date_values: pd.Series, time_values: pd.Series) -> pd.Series:
-    dates = pd.to_datetime(date_values, format="mixed", dayfirst=True, errors="coerce")
+    dates = _parse_mixed_dates(date_values)
     dates = dates.dt.normalize()
     times = time_values.astype("string").str.strip()
     end_of_day = times.str.fullmatch(r"24:00(?::00(?:\.0+)?)?", na=False)
@@ -302,7 +323,7 @@ def _calendar_features(
     index: pd.DatetimeIndex, holiday_dates: set
 ) -> pd.DataFrame:
     hour = index.hour.to_numpy() + index.minute.to_numpy() / 60.0
-    weekday = index.dayofweek.to_numpy() + hour / 24.0
+    weekday = index.day_of_week.to_numpy() + hour / 24.0
     days_in_month = index.days_in_month.to_numpy()
     month = index.month.to_numpy() - 1 + (index.day.to_numpy() - 1) / days_in_month
     is_holiday = np.fromiter(
@@ -310,7 +331,7 @@ def _calendar_features(
         dtype=bool,
         count=len(index),
     )
-    nonworking_day = (index.dayofweek >= 5) | is_holiday
+    nonworking_day = (index.day_of_week >= 5) | is_holiday
     return pd.DataFrame(
         {
             "hour_sin": np.sin(2 * np.pi * hour / 24),
@@ -556,7 +577,12 @@ def load_holiday_dates(path: Path | None) -> set:
         (column for column in holidays.columns if str(column).strip().casefold() == "date"),
         holidays.columns[0],
     )
-    dates = pd.to_datetime(holidays[date_column], dayfirst=True, errors="raise")
+    dates = _parse_mixed_dates(holidays[date_column])
+    if dates.isna().any():
+        invalid_rows = holidays.index[dates.isna()].tolist()
+        raise ValueError(
+            f"Dates de jours fériés invalides aux lignes {invalid_rows}"
+        )
     return set(dates.dt.date)
 
 

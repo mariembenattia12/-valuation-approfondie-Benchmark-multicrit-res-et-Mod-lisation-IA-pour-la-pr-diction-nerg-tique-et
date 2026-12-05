@@ -9,8 +9,8 @@ openpyxl>=3.1,<4
 pyarrow>=15,<21
 streamlit>=1.35,<2
 
-# Modèles optionnels : installer ensuite si nécessaire
-# xgboost>=2.0,<4
-# lightgbm>=4.3,<5
-# tensorflow>=2.16,<3
+# Modèles requis pour reproduire le benchmark complet de la Phase 2
+xgboost>=2.0,<4
+lightgbm>=4.3,<5
+tensorflow>=2.16,<3
 # torch>=2.2,<3

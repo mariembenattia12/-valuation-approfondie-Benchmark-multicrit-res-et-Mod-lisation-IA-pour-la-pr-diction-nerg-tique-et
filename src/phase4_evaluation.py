@@ -109,6 +109,43 @@ def _load_resources(phase2_dir: Path) -> pd.DataFrame:
     return resources
 
 
+def _prepare_resource_criteria(resources: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, bool], dict[str, str]]:
+    """Prepare resource columns for a fair, auditable ranking.
+
+    Phase 2 exports exact training times for every model, but some classical
+    estimators do not expose a neural-network-style ``count_params`` value.
+    Missing parameter counts are therefore replaced by the median of the
+    available values and explicitly flagged, rather than silently dropping
+    the criterion or inventing architecture parameters.
+    """
+    prepared = resources.copy()
+    criteria: dict[str, bool] = {}
+    imputations: dict[str, str] = {}
+
+    for column in ("parameter_count", "training_time_seconds"):
+        if column not in prepared.columns:
+            continue
+        values = pd.to_numeric(prepared[column], errors="coerce")
+        finite = values.replace([np.inf, -np.inf], np.nan).dropna()
+        if finite.empty:
+            continue
+        prepared[column] = values
+        missing = ~np.isfinite(values.to_numpy(dtype=float))
+        if missing.any():
+            median = float(finite.median())
+            prepared.loc[missing, column] = median
+            prepared[f"{column}_imputed"] = missing
+            imputations[column] = (
+                f"{int(missing.sum())} valeur(s) manquante(s) remplacée(s) par la médiane "
+                "des valeurs exportées; interpréter ce critère avec prudence."
+            )
+        else:
+            prepared[f"{column}_imputed"] = False
+        criteria[column] = False
+
+    return prepared, criteria, imputations
+
+
 def _normalise(values: pd.Series, *, higher_is_better: bool) -> pd.Series:
     minimum = values.min()
     maximum = values.max()
@@ -194,6 +231,7 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
     )
 
     resources = _load_resources(phase2_dir)
+    resources, resource_criteria, resource_imputations = _prepare_resource_criteria(resources)
     resources.to_csv(output_dir / "phase4_ressources.csv", index=False)
     aggregate = aggregate.merge(resources, on="model", how="left")
 
@@ -205,6 +243,7 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
         "mae": False,
         "r2": True,
     }
+    criteria.update(resource_criteria)
     for column, higher_is_better in criteria.items():
         aggregate[f"score_{column}"] = _normalise(
             aggregate[column], higher_is_better=higher_is_better
@@ -248,10 +287,15 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
         "split": "test",
         "models": sorted(test["model"].unique().tolist()),
         "criteria_used_for_ranking": list(criteria),
-        "resource_criteria_excluded": ["parameter_count", "training_time_seconds"],
+        "resource_criteria_excluded": [
+            column for column in ("parameter_count", "training_time_seconds")
+            if column not in resource_criteria
+        ],
+        "resource_criteria_imputations": resource_imputations,
         "resource_note": (
-            "Les durées d'entraînement ne sont pas présentes dans les exports Phase 2. "
-            "Les paramètres des réseaux sont des estimations d'architecture ; les modèles classiques sont NA."
+            "Les critères de ressources sont intégrés au score lorsque les exports les rendent disponibles. "
+            "Les paramètres manquants de certains modèles classiques sont imputés par la médiane et signalés "
+            "dans phase4_ressources.csv; aucune durée d'entraînement n'est reconstruite."
         ),
     }
     (output_dir / "phase4_configuration.json").write_text(

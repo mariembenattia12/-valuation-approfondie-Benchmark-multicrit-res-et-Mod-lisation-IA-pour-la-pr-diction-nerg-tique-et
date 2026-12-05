@@ -3,6 +3,20 @@
 import pandas as pd
 
 
+def _parse_mixed_dates(values: pd.Series) -> pd.Series:
+    """Parse les dates européennes SINERT et les dates ISO dans la même série."""
+
+    text = values.astype("string").str.strip()
+    iso_format = text.str.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:\D|$)", na=False)
+    iso_dates = pd.to_datetime(
+        text.where(iso_format), format="mixed", dayfirst=False, errors="coerce"
+    )
+    european_dates = pd.to_datetime(
+        text.where(~iso_format), format="mixed", dayfirst=True, errors="coerce"
+    )
+    return iso_dates.fillna(european_dates)
+
+
 def parse_timestamp(
     frame: pd.DataFrame,
     timestamp_column: str,
@@ -12,11 +26,16 @@ def parse_timestamp(
     """Convertit la colonne temporelle et trie les observations."""
 
     result = frame.copy()
-    result[timestamp_column] = pd.to_datetime(
-        result[timestamp_column],
-        errors="coerce",
-        dayfirst=dayfirst,
-    )
+    values = result[timestamp_column]
+    if dayfirst:
+        result[timestamp_column] = _parse_mixed_dates(values)
+    else:
+        result[timestamp_column] = pd.to_datetime(
+            values,
+            errors="coerce",
+            format="mixed",
+            dayfirst=False,
+        )
     result = result.dropna(subset=[timestamp_column])
     return result.sort_values(timestamp_column).reset_index(drop=True)
 
@@ -31,11 +50,7 @@ def combine_date_and_time(
     """Construit un horodatage à partir des colonnes Date et Time de SINERT."""
 
     result = frame.copy()
-    date_values = pd.to_datetime(
-        result[date_column],
-        dayfirst=True,
-        errors="coerce",
-    ).dt.normalize()
+    date_values = _parse_mixed_dates(result[date_column]).dt.normalize()
     time_values = result[time_column].astype("string")
     is_next_day = time_values.str.startswith("24:", na=False)
     normalized_time = time_values.str.replace(r"^24:", "00:", regex=True)

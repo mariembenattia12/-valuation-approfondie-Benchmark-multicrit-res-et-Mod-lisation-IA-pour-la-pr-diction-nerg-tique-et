@@ -30,6 +30,10 @@ except ImportError:  # pragma: no cover - permet l'exécution directe du fichier
 
 
 TARGET_COLUMNS = ["AEa", "AEr", "Pmax", "Smax"]
+RAW_ACTIVE_ENERGY = "EM_VIRTUAL kWh (kWh) [ABS]"
+RAW_REACTIVE_ENERGY = "EM_VIRTUAL kvarh (kvarh) [ABS]"
+RAW_ACTIVE_POWER = "EM_VIRTUAL kW dmd (kW) [MAX]"
+RAW_APPARENT_POWER = "EM_VIRTUAL kVA dmd (kVA) [MAX]"
 
 
 def _select_phase2_predictions(phase2_dir: Path) -> Path:
@@ -105,6 +109,82 @@ def _series_frame(group: pd.DataFrame, prefix: str) -> pd.DataFrame:
         f"{prefix}_Smax": "Smax",
     }
     return group[list(columns)].rename(columns=columns).reset_index(drop=True)
+
+
+def _load_complete_real_grid(
+    project_root: Path,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+) -> pd.DataFrame:
+    """Construit la série réelle complète à 15 minutes de la période test."""
+
+    processed_path = project_root / "data" / "processed" / "sinert_features.csv"
+    columns = [
+        "timestamp",
+        RAW_ACTIVE_ENERGY,
+        RAW_REACTIVE_ENERGY,
+        RAW_ACTIVE_POWER,
+        RAW_APPARENT_POWER,
+    ]
+    frame = pd.read_csv(processed_path, usecols=columns)
+    frame["timestamp"] = pd.to_datetime(frame["timestamp"], errors="coerce")
+    frame = (
+        frame.dropna(subset=["timestamp"])
+        .sort_values("timestamp")
+        .drop_duplicates("timestamp")
+        .reset_index(drop=True)
+    )
+    frame = frame.loc[frame["timestamp"].between(start, end)].copy()
+    if frame.empty:
+        raise ValueError("Aucune donnée réelle disponible sur la période de facturation.")
+
+    frame["AEa"] = pd.to_numeric(frame[RAW_ACTIVE_ENERGY], errors="coerce").diff()
+    frame["AEr"] = pd.to_numeric(frame[RAW_REACTIVE_ENERGY], errors="coerce").diff()
+    frame["AEa"] = frame["AEa"].where(frame["timestamp"].diff().eq(pd.Timedelta(minutes=15)))
+    frame["AEr"] = frame["AEr"].where(frame["timestamp"].diff().eq(pd.Timedelta(minutes=15)))
+    frame["AEa"] = frame["AEa"].clip(lower=0)
+    frame["AEr"] = frame["AEr"].clip(lower=0)
+    frame["Pmax"] = pd.to_numeric(frame[RAW_ACTIVE_POWER], errors="coerce").clip(lower=0)
+    frame["Smax"] = pd.to_numeric(frame[RAW_APPARENT_POWER], errors="coerce").clip(lower=0)
+    return frame[["timestamp", "AEa", "AEr", "Pmax", "Smax"]].rename(
+        columns={"timestamp": "target_timestamp"}
+    )
+
+
+def _interpolate_predictions(
+    group: pd.DataFrame,
+    target_timestamps: pd.Series,
+) -> pd.DataFrame:
+    """Projette les prédictions clairsemées sur une grille de 15 minutes.
+
+    Les valeurs sont bornées à zéro pour les énergies et puissances. La
+    fonction ne fabrique pas de points avant la première ou après la dernière
+    prédiction disponible.
+    """
+
+    sparse = group.sort_values("target_timestamp").drop_duplicates("target_timestamp")
+    sparse_times = pd.to_datetime(sparse["target_timestamp"]).astype("int64").to_numpy()
+    target_times = pd.to_datetime(target_timestamps).astype("int64").to_numpy()
+    if len(sparse_times) == 0:
+        raise ValueError("Aucune prédiction disponible pour l'interpolation.")
+
+    output = pd.DataFrame({"target_timestamp": pd.to_datetime(target_timestamps)})
+    for target in TARGET_COLUMNS:
+        values = pd.to_numeric(sparse[f"pred_{target}"], errors="coerce").to_numpy(dtype=float)
+        valid = np.isfinite(values) & np.isfinite(sparse_times)
+        if not valid.any():
+            output[target] = 0.0
+            continue
+        if valid.sum() == 1:
+            expanded = np.full(len(target_times), values[valid][0], dtype=float)
+        else:
+            expanded = np.interp(
+                target_times,
+                sparse_times[valid],
+                values[valid],
+            )
+        output[target] = np.maximum(expanded, 0.0)
+    return output
 
 
 def _bill_pair(
@@ -187,6 +267,13 @@ def run_phase3(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
     test = predictions.loc[predictions["split"].eq("test")].copy()
     test["target_timestamp"] = pd.to_datetime(test["target_timestamp"], errors="coerce")
     test = test.dropna(subset=["target_timestamp"])
+    prediction_start = test["target_timestamp"].min()
+    prediction_end = test["target_timestamp"].max()
+    complete_real_grid = _load_complete_real_grid(
+        root,
+        prediction_start,
+        prediction_end,
+    )
     official_tariff, subscribed_power_kw = _load_official_tariff(tariff_path)
     tariff_metadata = json.loads(tariff_path.read_text(encoding="utf-8"))
     expected_invoice_month = tariff_metadata["invoice_reference"]["month"]
@@ -214,8 +301,11 @@ def run_phase3(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
     detail_rows = []
     for model_name, group in test.groupby("model", sort=True):
         group = group.sort_values("target_timestamp").reset_index(drop=True)
-        real = _series_frame(group, "real")
-        predicted = _series_frame(group, "pred")
+        real = complete_real_grid.copy()
+        predicted = _interpolate_predictions(
+            group,
+            complete_real_grid["target_timestamp"],
+        )
         real_bill, predicted_bill = _bill_pair(
             real,
             predicted,
@@ -235,12 +325,21 @@ def run_phase3(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
                 "absolute_error_tnd": absolute_error,
                 "relative_error_pct": relative_error,
                 "test_points": len(group),
+                "billing_points": len(real),
+                "billing_frequency_minutes": 15.0,
                 "median_step_minutes": median_step_minutes,
                 "estimated_15min_coverage_ratio": coverage_ratio,
+                "complete_15min_real_grid": True,
+                "complete_15min_model_predictions": is_complete_15min,
                 "billing_scope": (
                     "phase2_test_predictions_complete_15min"
                     if is_complete_15min
-                    else "phase2_test_predictions_sparse_windows"
+                    else "phase2_sparse_predictions_interpolated_to_15min"
+                ),
+                "prediction_expansion_method": (
+                    "native_15min_predictions"
+                    if is_complete_15min
+                    else "linear_interpolation_between_sparse_predictions"
                 ),
             }
         )
@@ -289,15 +388,25 @@ def run_phase3(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
         "subscribed_power_kw": subscribed_power_kw,
         "test_models": sorted(test["model"].unique().tolist()),
         "test_points_per_model": int(test.groupby("model").size().min()),
+        "billing_points": int(len(complete_real_grid)),
+        "billing_frequency_minutes": 15.0,
         "median_step_minutes": median_step_minutes,
         "estimated_15min_coverage_ratio": coverage_ratio,
-        "complete_15min_billing": is_complete_15min,
+        "complete_15min_real_grid": True,
+        "complete_15min_model_predictions": is_complete_15min,
+        "prediction_expansion_method": (
+            "native_15min_predictions"
+            if is_complete_15min
+            else "linear_interpolation_between_sparse_predictions"
+        ),
         "expected_invoice_month": expected_invoice_month,
         "invoice_period_available_in_predictions": invoice_period_available,
         "prediction_date_min": str(test["target_timestamp"].min()),
         "prediction_date_max": str(test["target_timestamp"].max()),
         "warning": (
-            "Les prédictions phase 2 ont un stride de 96; cette estimation ne remplace pas une facture complète à 15 minutes."
+            "La facture est calculée sur une grille complète de 15 minutes, "
+            "mais les prédictions Phase 2 originales sont espacées d'environ "
+            "un jour et ont été interpolées."
             if not is_complete_15min
             else ""
         ),
