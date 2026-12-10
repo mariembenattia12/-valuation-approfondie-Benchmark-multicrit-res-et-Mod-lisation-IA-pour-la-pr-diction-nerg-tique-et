@@ -13,12 +13,21 @@ from src.phase3_billing import (
     _interpolate_predictions,
     _load_complete_real_grid,
 )
-from src.phase4_evaluation import _prepare_resource_criteria
+from src.phase4_evaluation import _mape_without_zero, _prepare_resource_criteria
 from src.benchmark_native_15min import FEATURES, _make_windows
 from src.benchmark_native_all_models import MODEL_NAMES
 
 
 class PhaseCorrectionTests(unittest.TestCase):
+    def test_mape_excludes_zero_actuals_and_reports_the_count(self):
+        mape, count = _mape_without_zero(
+            np.array([0.0, 2.0, 4.0]),
+            np.array([100.0, 1.0, 6.0]),
+        )
+
+        self.assertEqual(count, 2)
+        self.assertAlmostEqual(mape, 50.0)
+
     def test_native_benchmark_declares_all_fourteen_models(self):
         self.assertEqual(len(MODEL_NAMES), 14)
         self.assertIn("GRU", MODEL_NAMES)
@@ -110,7 +119,7 @@ class PhaseCorrectionTests(unittest.TestCase):
         np.testing.assert_allclose(result["AEa"], [2.0, 4.0])
         np.testing.assert_allclose(result["AEr"], [1.0, 2.0])
 
-    def test_resource_criteria_are_available_and_missing_params_are_flagged(self):
+    def test_missing_resource_values_are_not_imputed_into_the_score(self):
         resources = pd.DataFrame(
             {
                 "model": ["classic", "deep"],
@@ -119,13 +128,12 @@ class PhaseCorrectionTests(unittest.TestCase):
             }
         )
 
-        prepared, criteria, imputations = _prepare_resource_criteria(resources)
+        prepared, criteria, resource_notes = _prepare_resource_criteria(resources)
 
-        self.assertEqual(criteria, {"parameter_count": False, "training_time_seconds": False})
-        self.assertEqual(prepared.loc[0, "parameter_count"], 1000)
-        self.assertTrue(bool(prepared.loc[0, "parameter_count_imputed"]))
-        self.assertFalse(bool(prepared.loc[1, "training_time_seconds_imputed"]))
-        self.assertIn("parameter_count", imputations)
+        self.assertEqual(criteria, {"training_time_seconds": False})
+        self.assertTrue(pd.isna(prepared.loc[0, "parameter_count"]))
+        self.assertFalse(bool(prepared.loc[1, "parameter_count_missing"]))
+        self.assertIn("parameter_count", resource_notes)
 
 
 if __name__ == "__main__":

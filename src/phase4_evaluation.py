@@ -109,41 +109,36 @@ def _load_resources(phase2_dir: Path) -> pd.DataFrame:
     return resources
 
 
-def _prepare_resource_criteria(resources: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, bool], dict[str, str]]:
+def _prepare_resource_criteria(
+    resources: pd.DataFrame,
+) -> tuple[pd.DataFrame, dict[str, bool], dict[str, str]]:
     """Prepare resource columns for a fair, auditable ranking.
 
-    Phase 2 exports exact training times for every model, but some classical
-    estimators do not expose a neural-network-style ``count_params`` value.
-    Missing parameter counts are therefore replaced by the median of the
-    available values and explicitly flagged, rather than silently dropping
-    the criterion or inventing architecture parameters.
+    Incomplete resource criteria remain visible as missing and are excluded
+    from the shared ranking rather than filled with invented estimates.
     """
     prepared = resources.copy()
     criteria: dict[str, bool] = {}
-    imputations: dict[str, str] = {}
+    notes: dict[str, str] = {}
 
     for column in ("parameter_count", "training_time_seconds"):
         if column not in prepared.columns:
+            notes[column] = "Colonne absente de l'export Phase 2; critère exclu du classement."
             continue
         values = pd.to_numeric(prepared[column], errors="coerce")
-        finite = values.replace([np.inf, -np.inf], np.nan).dropna()
-        if finite.empty:
-            continue
+        values = values.replace([np.inf, -np.inf], np.nan)
         prepared[column] = values
-        missing = ~np.isfinite(values.to_numpy(dtype=float))
+        missing = values.isna()
+        prepared[f"{column}_missing"] = missing
         if missing.any():
-            median = float(finite.median())
-            prepared.loc[missing, column] = median
-            prepared[f"{column}_imputed"] = missing
-            imputations[column] = (
-                f"{int(missing.sum())} valeur(s) manquante(s) remplacée(s) par la médiane "
-                "des valeurs exportées; interpréter ce critère avec prudence."
+            notes[column] = (
+                f"{int(missing.sum())} valeur(s) manquante(s); critère exclu du score commun "
+                "pour ne pas imputer une frugalité inconnue."
             )
-        else:
-            prepared[f"{column}_imputed"] = False
+            continue
         criteria[column] = False
 
-    return prepared, criteria, imputations
+    return prepared, criteria, notes
 
 
 def _normalise(values: pd.Series, *, higher_is_better: bool) -> pd.Series:
@@ -165,23 +160,81 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
 
     predictions_path = _select_phase2_predictions(phase2_dir)
     predictions = pd.read_csv(predictions_path, parse_dates=["target_timestamp"])
+    required = {
+        "model",
+        "split",
+        "target_timestamp",
+        *(f"{kind}_{target}" for kind in ("real", "pred") for target in TARGETS),
+    }
+    missing_columns = sorted(required.difference(predictions.columns))
+    if missing_columns:
+        raise KeyError(f"Colonnes manquantes dans Phase 2 : {missing_columns}")
     test = predictions.loc[predictions["split"].eq("test")].copy()
     if test.empty:
         raise ValueError("Le fichier Phase 2 ne contient aucune prédiction de test.")
+    if test["target_timestamp"].isna().any():
+        raise ValueError("Le fichier Phase 2 contient des timestamps de test invalides.")
+    if test.duplicated(["model", "target_timestamp"]).any():
+        raise ValueError("Des timestamps de test sont dupliqués pour un modèle.")
+
+    model_names = set(test["model"].unique())
+    if len(model_names) != 14:
+        raise ValueError(
+            f"La Phase 4 exige les 14 modèles natifs; {len(model_names)} détectés."
+        )
+    benchmark_configuration_path = phase2_dir / "benchmark_configuration_15min.json"
+    if benchmark_configuration_path.exists():
+        benchmark_configuration = json.loads(
+            benchmark_configuration_path.read_text(encoding="utf-8")
+        )
+        expected_models = set(
+            benchmark_configuration.get(
+                "completed_models", benchmark_configuration.get("models", [])
+            )
+        )
+        if expected_models and model_names != expected_models:
+            raise ValueError(
+                "Les modèles prédits ne correspondent pas aux modèles Phase 2 marqués comme terminés."
+            )
+        expected_points = benchmark_configuration.get("test_timestamp_count")
+    else:
+        expected_points = None
+
+    reference_timestamps: pd.Series | None = None
+    for model, group in test.groupby("model", sort=True):
+        timestamps = group["target_timestamp"].sort_values().reset_index(drop=True)
+        if expected_points is not None and len(timestamps) != int(expected_points):
+            raise ValueError(
+                f"{model} contient {len(timestamps)} points test, attendu : {expected_points}."
+            )
+        if reference_timestamps is None:
+            reference_timestamps = timestamps
+        elif not timestamps.equals(reference_timestamps):
+            raise ValueError(
+                f"Les timestamps de test de {model} ne correspondent pas aux autres modèles."
+            )
 
     detail_rows: list[dict[str, object]] = []
     for model, group in test.groupby("model", sort=True):
         for target in TARGETS:
             y_true = pd.to_numeric(group[f"real_{target}"], errors="coerce").to_numpy(dtype=float)
             y_pred = pd.to_numeric(group[f"pred_{target}"], errors="coerce").to_numpy(dtype=float)
-            valid = np.isfinite(y_true) & np.isfinite(y_pred)
-            y_true = y_true[valid]
-            y_pred = y_pred[valid]
+            if not np.isfinite(y_true).all() or not np.isfinite(y_pred).all():
+                raise ValueError(
+                    f"Valeurs réelles/prédites non finies pour {model} / {target}."
+                )
             mape, mape_count = _mape_without_zero(y_true, y_pred)
+            unit = {
+                "AEa": "kWh/15 min",
+                "AEr": "kvarh/15 min",
+                "Pmax": "kW",
+                "Smax": "kVA",
+            }[target]
             detail_rows.append(
                 {
                     "model": model,
                     "target": target,
+                    "unit": unit,
                     "n_test": len(y_true),
                     "mape_pct": mape,
                     "mape_nonzero_count": mape_count,
@@ -194,16 +247,32 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
             )
 
     detail = pd.DataFrame(detail_rows)
-    aggregate = (
-        detail.groupby("model", as_index=False)
-        .agg(
-            mape_pct=("mape_pct", "mean"),
-            mae=("mae", "mean"),
-            rmse=("rmse", "mean"),
-            r2=("r2", "mean"),
-            test_points=("n_test", "min"),
+    metric_directions = {
+        "mape_pct": False,
+        "mae": False,
+        "rmse": False,
+        "r2": True,
+    }
+    for column, higher_is_better in metric_directions.items():
+        detail[f"score_{column}"] = detail.groupby("target")[column].transform(
+            lambda values: _normalise(values, higher_is_better=higher_is_better)
         )
+
+    aggregate = detail.groupby("model", as_index=False).agg(
+        mape_pct=("mape_pct", "mean"),
+        mae=("mae", "mean"),
+        rmse=("rmse", "mean"),
+        r2=("r2", "mean"),
+        test_points=("n_test", "min"),
+        mape_nonzero_count=("mape_nonzero_count", "sum"),
     )
+    target_scores = (
+        detail.groupby("model", as_index=False)[
+            [f"score_{column}" for column in metric_directions]
+        ]
+        .mean()
+    )
+    aggregate = aggregate.merge(target_scores, on="model", how="left")
 
     peak = detail.loc[detail["target"].isin(["Pmax", "Smax"])].copy()
     peak["pde_pct"] = (
@@ -211,27 +280,65 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
         / peak["real_peak"].abs().clip(lower=1e-12)
         * 100
     )
+    peak["score_pde_pct"] = peak.groupby("target")["pde_pct"].transform(
+        lambda values: _normalise(values, higher_is_better=False)
+    )
     peak_wide = peak.pivot(index="model", columns="target", values="pde_pct").reset_index()
     peak_wide = peak_wide.rename(columns={"Pmax": "pde_pmax_pct", "Smax": "pde_smax_pct"})
     peak_wide["pde_pct"] = peak_wide[["pde_pmax_pct", "pde_smax_pct"]].mean(axis=1)
+    peak_scores = peak.groupby("model", as_index=False)["score_pde_pct"].mean()
+    detail = detail.merge(
+        peak[["model", "target", "pde_pct", "score_pde_pct"]],
+        on=["model", "target"],
+        how="left",
+    )
     aggregate = aggregate.merge(peak_wide, on="model", how="left")
+    aggregate = aggregate.merge(peak_scores, on="model", how="left")
 
     billing_path = phase3_dir / "phase3_facturation_resume.csv"
     billing = pd.read_csv(billing_path)
+    if set(billing["model"]) != model_names or billing["model"].duplicated().any():
+        raise ValueError("Le résumé Phase 3 ne contient pas une ligne unique pour chacun des 14 modèles.")
     billing = billing.rename(
         columns={
             "absolute_error_tnd": "afacture_abs_tnd",
             "relative_error_pct": "afacture_pct",
         }
     )
+    billing_columns = [
+        "model",
+        "afacture_abs_tnd",
+        "afacture_pct",
+        "billing_scope",
+        "billing_points",
+        "estimated_15min_coverage_ratio",
+        "complete_15min_real_grid",
+        "complete_15min_model_predictions",
+    ]
     aggregate = aggregate.merge(
-        billing[["model", "afacture_abs_tnd", "afacture_pct", "billing_scope"]],
+        billing[billing_columns],
         on="model",
         how="left",
     )
 
     resources = _load_resources(phase2_dir)
-    resources, resource_criteria, resource_imputations = _prepare_resource_criteria(resources)
+    resources, resource_criteria, resource_notes = _prepare_resource_criteria(resources)
+    if "model" not in resources or resources["model"].duplicated().any():
+        raise ValueError("L'export des ressources Phase 2 doit avoir une ligne unique par modèle.")
+    missing_resource_models = model_names - set(resources["model"])
+    if missing_resource_models:
+        missing_rows = pd.DataFrame(
+            {
+                "model": sorted(missing_resource_models),
+                "parameter_count": np.nan,
+                "parameter_source": "not_exported_by_phase2",
+                "training_time_seconds": np.nan,
+                "training_time_source": "not_exported_by_phase2",
+            }
+        )
+        resources = pd.concat([resources, missing_rows], ignore_index=True)
+        resources, resource_criteria, resource_notes = _prepare_resource_criteria(resources)
+    resources = resources.loc[resources["model"].isin(model_names)].copy()
     resources.to_csv(output_dir / "phase4_ressources.csv", index=False)
     aggregate = aggregate.merge(resources, on="model", how="left")
 
@@ -244,11 +351,17 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
         "r2": True,
     }
     criteria.update(resource_criteria)
-    for column, higher_is_better in criteria.items():
+    aggregate["score_afacture_pct"] = _normalise(
+        aggregate["afacture_pct"], higher_is_better=False
+    )
+    for column, higher_is_better in resource_criteria.items():
         aggregate[f"score_{column}"] = _normalise(
             aggregate[column], higher_is_better=higher_is_better
         )
     score_columns = [f"score_{column}" for column in criteria]
+    if not np.isfinite(aggregate[score_columns].to_numpy(dtype=float)).all():
+        raise ValueError("Des critères du classement global sont manquants ou non finis.")
+    score_weights = {column: 1 / len(criteria) for column in criteria}
     aggregate["multi_criteria_score"] = aggregate[score_columns].mean(axis=1)
     aggregate["rank"] = aggregate["multi_criteria_score"].rank(
         method="min", ascending=False
@@ -291,12 +404,34 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
             column for column in ("parameter_count", "training_time_seconds")
             if column not in resource_criteria
         ],
-        "resource_criteria_imputations": resource_imputations,
+        "criteria_weights": score_weights,
+        "metric_aggregation": {
+            "mape": "moyenne macro des MAPE par cible; les valeurs réelles nulles sont exclues",
+            "pde": "moyenne des erreurs relatives des pics Pmax et Smax",
+            "afacture": "score fondé sur l'écart relatif; l'écart absolu en TND est aussi exporté",
+            "mae_rmse_r2": (
+                "métriques détaillées par cible; les scores sont normalisés par cible avant "
+                "leur moyenne pour éviter le biais d'échelle entre kWh, kvarh, kW et kVA"
+            ),
+            "global_score": (
+                "moyenne arithmétique des critères normalisés entre 0 et 1; tous les critères "
+                "inclus ont le même poids"
+            ),
+        },
+        "resource_criteria_notes": resource_notes,
         "resource_note": (
-            "Les critères de ressources sont intégrés au score lorsque les exports les rendent disponibles. "
-            "Les paramètres manquants de certains modèles classiques sont imputés par la médiane et signalés "
-            "dans phase4_ressources.csv; aucune durée d'entraînement n'est reconstruite."
+            "Les durées d'entraînement exportées sont intégrées au score. Le nombre de paramètres est "
+            "rapporté sans imputation; comme il manque pour certains modèles classiques, ce critère est "
+            "exclu du score commun. Les valeurs sont signalées dans phase4_ressources.csv."
         ),
+        "billing_is_full_calendar_coverage": bool(
+            aggregate["complete_15min_real_grid"].all()
+            and aggregate["complete_15min_model_predictions"].all()
+        ),
+        "billing_coverage_ratio": float(
+            aggregate["estimated_15min_coverage_ratio"].min()
+        ),
+        "billing_scope": sorted(aggregate["billing_scope"].dropna().unique().tolist()),
     }
     (output_dir / "phase4_configuration.json").write_text(
         json.dumps(configuration, ensure_ascii=False, indent=2), encoding="utf-8"
