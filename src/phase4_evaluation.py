@@ -20,9 +20,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 try:
-    from .phase3_billing import _select_phase2_predictions
+    from .phase3_billing import _phase2_results_dir, _select_phase2_predictions
 except ImportError:  # pragma: no cover
-    from phase3_billing import _select_phase2_predictions
+    from phase3_billing import _phase2_results_dir, _select_phase2_predictions
 
 
 TARGETS = ["AEa", "AEr", "Pmax", "Smax"]
@@ -158,7 +158,7 @@ def _normalise(values: pd.Series, *, higher_is_better: bool) -> pd.Series:
 
 def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
     root = Path(project_root).resolve()
-    phase2_dir = root / "results" / "resultats_phase2"
+    phase2_dir = _phase2_results_dir(root)
     phase3_dir = root / "results" / "resultats_phase3"
     output_dir = root / "results" / "resultats_phase4"
     output_dir.mkdir(parents=True, exist_ok=True)

@@ -36,6 +36,17 @@ RAW_ACTIVE_POWER = "EM_VIRTUAL kW dmd (kW) [MAX]"
 RAW_APPARENT_POWER = "EM_VIRTUAL kVA dmd (kVA) [MAX]"
 
 
+def _phase2_results_dir(project_root: Path) -> Path:
+    """Prefer complete native benchmark exports when present."""
+
+    native_dir = project_root / "phase2_benchmark_results"
+    if native_dir.is_dir() and any(
+        native_dir.glob("benchmark_predictions_all_models*.csv")
+    ):
+        return native_dir
+    return project_root / "results" / "resultats_phase2"
+
+
 def _select_phase2_predictions(phase2_dir: Path) -> Path:
     """Sélectionne le fichier de prédictions Phase 2 le plus récent et valide.
 
@@ -75,13 +86,24 @@ def _load_official_tariff(config_path: Path) -> tuple[TariffConfig, float]:
         full_price=prices["full"],
         offpeak_price=prices["offpeak"],
         evening_peak_price=prices["peak_evening"],
-        subscribed_power_price=config["power_charge_tnd_per_kw_month"],
+        subscribed_power_price=(
+            config["power_charge_tnd_per_kva_month"]
+            if config["tariff_mode"] == "uniforme_facture"
+            else config["power_charge_tnd_per_kw_month"]
+        ),
         vat_rate=config["vat_rate"],
         municipal_surcharge=config["municipal_surcharge_tnd_per_kwh"],
+        fixed_monthly_charge=config.get("fixed_monthly_charge_tnd", 0.0),
+        rit_charge=config.get("rit_charge_tnd", 0.0),
         excess_reduction_rate=config.get("excess_reduction_rate", 0.10),
         tariff_mode=config["tariff_mode"],
     )
-    return tariff, float(config["subscribed_power_kw"])
+    subscribed_power_key = (
+        "subscribed_power_kva"
+        if config["tariff_mode"] == "uniforme_facture"
+        else "subscribed_power_kw"
+    )
+    return tariff, float(config[subscribed_power_key])
 
 
 def _invoice_tariff() -> TariffConfig:
@@ -134,10 +156,6 @@ def _load_complete_real_grid(
         .drop_duplicates("timestamp")
         .reset_index(drop=True)
     )
-    frame = frame.loc[frame["timestamp"].between(start, end)].copy()
-    if frame.empty:
-        raise ValueError("Aucune donnée réelle disponible sur la période de facturation.")
-
     frame["AEa"] = pd.to_numeric(frame[RAW_ACTIVE_ENERGY], errors="coerce").diff()
     frame["AEr"] = pd.to_numeric(frame[RAW_REACTIVE_ENERGY], errors="coerce").diff()
     frame["AEa"] = frame["AEa"].where(frame["timestamp"].diff().eq(pd.Timedelta(minutes=15)))
@@ -146,6 +164,9 @@ def _load_complete_real_grid(
     frame["AEr"] = frame["AEr"].clip(lower=0)
     frame["Pmax"] = pd.to_numeric(frame[RAW_ACTIVE_POWER], errors="coerce").clip(lower=0)
     frame["Smax"] = pd.to_numeric(frame[RAW_APPARENT_POWER], errors="coerce").clip(lower=0)
+    frame = frame.loc[frame["timestamp"].between(start, end)].copy()
+    if frame.empty:
+        raise ValueError("Aucune donnée réelle disponible sur la période de facturation.")
     return frame[["timestamp", "AEa", "AEr", "Pmax", "Smax"]].rename(
         columns={"timestamp": "target_timestamp"}
     )
@@ -193,19 +214,23 @@ def _bill_pair(
     tariff: TariffConfig,
     subscribed_power_kw: float,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    demand_column = "Smax" if tariff.tariff_mode == "uniforme_facture" else "Pmax"
+    demand_unit = "kva" if demand_column == "Smax" else "kw"
     real_costs = calculate_interval_costs(real, tariff)
     predicted_costs = calculate_interval_costs(predicted, tariff)
     real_bill = calculate_monthly_bill(
         real_costs,
         tariff,
-        active_power_column="Pmax",
+        active_power_column=demand_column,
         subscribed_power_kw=subscribed_power_kw,
+        subscribed_power_unit=demand_unit,
     )
     predicted_bill = calculate_monthly_bill(
         predicted_costs,
         tariff,
-        active_power_column="Pmax",
+        active_power_column=demand_column,
         subscribed_power_kw=subscribed_power_kw,
+        subscribed_power_unit=demand_unit,
     )
     return real_bill, predicted_bill
 
@@ -230,12 +255,16 @@ def _save_invoice_reconciliation(output_dir: Path) -> pd.DataFrame:
     bill = calculate_monthly_bill(
         costs,
         tariff,
-        active_power_column="Pmax",
+        # Invoice gives active demand in kW, but not apparent demand in kVA.
+        # Do not compare it to the 600 kVA subscription for an overrun fee.
+        active_power_column=None,
         subscribed_power_kw=600.0,
+        subscribed_power_unit="kva",
     )
     expected = 38881.993
     output = bill.assign(
         invoice_number="61096187",
+        invoice_recorded_maximum_demand_kw=358.0,
         observed_net_to_pay_tnd=expected,
     )
     output["reconciliation_error_tnd"] = output["total_bill_tnd"] - expected
@@ -249,7 +278,7 @@ def run_phase3(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
     root = Path(project_root).resolve()
     output_dir = root / "results" / "resultats_phase3"
     output_dir.mkdir(parents=True, exist_ok=True)
-    phase2_dir = root / "results" / "resultats_phase2"
+    phase2_dir = _phase2_results_dir(root)
     tariff_path = root / "config" / "tariff_steg_mt_2026.json"
     phase2_path = _select_phase2_predictions(phase2_dir)
 

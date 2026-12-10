@@ -8,7 +8,9 @@
   "tariff_mode": "uniforme_facture",
   "vat_rate": 0.19,
   "municipal_surcharge_tnd_per_kwh": 0.010,
-  "power_charge_tnd_per_kw_month": 5.0,
+  "power_charge_tnd_per_kva_month": 5.0,
+  "power_charge_tnd_per_kw_month": 11.0,
+  "rit_charge_tnd": 3.5,
   "excess_reduction_rate": 0.10,
   "energy_prices_tnd_per_kwh": {
     "full": 0.291,
@@ -30,14 +32,14 @@
     "summer_offpeak": ["22:00", "06:30"],
     "sunday": "offpeak"
   },
-  "subscribed_power_kw": 600.0,
+  "subscribed_power_kva": 600.0,
   "invoice_reference": {
     "invoice_number": "61096187",
     "month": "2026-09",
     "tariff_mode": "uniforme_facture",
     "active_energy_kwh": 101065.0,
     "reactive_energy_kvarh": 38162.0,
-    "subscribed_power_kw": 600.0,
+    "subscribed_power_kva": 600.0,
     "maximum_demand_kw": 358.0,
     "power_factor": 0.94,
     "energy_price_tnd_per_kwh": 0.291,

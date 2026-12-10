@@ -158,13 +158,30 @@ def calculate_interval_costs(
     result["energy_price_tnd_per_kwh"] = result["tariff_period"].map(
         lambda period: tariff_price_for_period(period, tariff)
     )
+    billing_month = result[timestamp_column].dt.to_period("M")
+    monthly_energy = pd.DataFrame(
+        {
+            "billing_month": billing_month,
+            "active_energy_kwh": active,
+            "reactive_energy_kvarh": reactive,
+        }
+    ).groupby("billing_month", sort=True)[
+        ["active_energy_kwh", "reactive_energy_kvarh"]
+    ].sum()
+    monthly_pf = pd.Series(
+        power_factor_from_energy(
+            monthly_energy["active_energy_kwh"],
+            monthly_energy["reactive_energy_kvarh"],
+        ),
+        index=monthly_energy.index,
+    )
     if power_factor_column and power_factor_column in result:
-        result["power_factor"] = pd.to_numeric(
-            result[power_factor_column], errors="coerce"
-        ).fillna(pd.Series(power_factor_from_energy(active, reactive)))
+        supplied_pf = pd.to_numeric(result[power_factor_column], errors="coerce")
+        result["power_factor"] = supplied_pf.fillna(billing_month.map(monthly_pf))
     else:
-        result["power_factor"] = power_factor_from_energy(active, reactive)
+        result["power_factor"] = billing_month.map(monthly_pf)
     result["pf_adjustment_rate"] = power_factor_adjustment_rate(result["power_factor"])
+    result["pf_below_0_90"] = result["power_factor"] < 0.90
     result["active_energy_kwh"] = active
     result["reactive_energy_kvarh"] = reactive
     result["energy_cost_before_tax_tnd"] = (
@@ -187,6 +204,7 @@ def calculate_monthly_bill(
     timestamp_column: str = "target_timestamp",
     active_power_column: str | None = None,
     subscribed_power_kw: float = 0.0,
+    subscribed_power_unit: str = "kw",
 ) -> pd.DataFrame:
     """Agrège les coûts par mois et ajoute puissance, TVA et charges fixes."""
 
@@ -199,6 +217,25 @@ def calculate_monthly_bill(
         energy_before_tax = float(group["energy_cost_before_tax_tnd"].sum())
         vat_energy = float(group["vat_energy_tnd"].sum())
         municipal = float(group["municipal_surcharge_tnd"].sum())
+        active_energy = float(group["active_energy_kwh"].sum())
+        reactive_energy = float(group["reactive_energy_kvarh"].sum())
+        supplied_monthly_pf = (
+            pd.to_numeric(group["power_factor"], errors="coerce").dropna().unique()
+            if "power_factor" in group
+            else np.array([])
+        )
+        if len(supplied_monthly_pf) > 1:
+            raise ValueError(
+                f"Le facteur de puissance doit être mensuel pour {month}."
+            )
+        monthly_pf = (
+            float(supplied_monthly_pf[0])
+            if len(supplied_monthly_pf) == 1
+            else float(power_factor_from_energy([active_energy], [reactive_energy])[0])
+        )
+        monthly_pf_adjustment = float(
+            power_factor_adjustment_rate([monthly_pf])[0]
+        )
         subscribed_fee = float(subscribed_power_kw * tariff.subscribed_power_price)
         vat_power = subscribed_fee * tariff.vat_rate
         if active_power_column and active_power_column in group:
@@ -213,13 +250,35 @@ def calculate_monthly_bill(
         total = energy_total + subscribed_fee + vat_power + excess_fee + fixed
         rows.append({
             "billing_month": month,
-            "active_energy_kwh": float(group["active_energy_kwh"].sum()),
-            "reactive_energy_kvarh": float(group["reactive_energy_kvarh"].sum()),
+            "active_energy_kwh": active_energy,
+            "reactive_energy_kvarh": reactive_energy,
+            "power_factor": monthly_pf,
+            "pf_adjustment_rate": monthly_pf_adjustment,
+            "pf_below_0_90": monthly_pf < 0.90,
+            "pf_contractual_penalty": monthly_pf_adjustment > 0,
             "energy_cost_before_tax_tnd": energy_before_tax,
             "vat_energy_tnd": vat_energy,
             "municipal_surcharge_tnd": municipal,
-            "subscribed_power_kw": subscribed_power_kw,
-            "maximum_demand_kw": max_demand,
+            "subscribed_power": subscribed_power_kw,
+            "subscribed_power_unit": subscribed_power_unit,
+            "maximum_demand": max_demand,
+            "maximum_demand_unit": (
+                "kva" if active_power_column == "Smax"
+                else "kw" if active_power_column
+                else None
+            ),
+            "subscribed_power_kw": (
+                subscribed_power_kw if subscribed_power_unit == "kw" else np.nan
+            ),
+            "subscribed_power_kva": (
+                subscribed_power_kw if subscribed_power_unit == "kva" else np.nan
+            ),
+            "maximum_demand_kw": (
+                max_demand if active_power_column != "Smax" else np.nan
+            ),
+            "maximum_demand_kva": (
+                max_demand if active_power_column == "Smax" else np.nan
+            ),
             "power_excess_tnd": excess_fee,
             "subscribed_power_fee_tnd": subscribed_fee,
             "vat_power_tnd": vat_power,
