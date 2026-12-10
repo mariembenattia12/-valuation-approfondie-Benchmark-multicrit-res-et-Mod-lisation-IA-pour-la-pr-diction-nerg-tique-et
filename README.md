@@ -30,6 +30,15 @@ Projet d'analyse des données énergétiques de SUP'COM, de comparaison de modè
    .\.venv\Scripts\python.exe -m streamlit run app/dashboard.py
    ```
 
+### Tableau de bord SCADA — Phase 5
+
+- **Analyse historique** : sélectionner la période et le paramètre pour consulter le profil journalier, la série temporelle, le pic et le creux.
+- **Benchmark IA** : superposer les prédictions Phase 2 aux mesures réelles, puis comparer les métriques par modèle et par cible.
+- **Module financier** : comparer les factures Phase 3, consulter leur décomposition mensuelle et ventiler le coût énergétique par plage horaire.
+- **Alertes** : surveiller la puissance demandée par rapport à la puissance souscrite, ainsi que le facteur de puissance historique et prédit.
+
+Le tableau de bord privilégie l'export natif à 15 minutes des 14 modèles dans `phase2_benchmark_results/`, puis cherche dans `results/resultats_phase2/`. Les modules de facturation et d'évaluation utilisent les résultats de `results/resultats_phase3/` et `results/resultats_phase4/`. Les exports générés par les phases doivent donc être présents localement. L'export SINERT actuel ne fournit pas d'identifiant distinct de compteur : l'analyse historique porte sur le compteur présent dans cet export. Les plages horaires servent à ventiler l'énergie; la facture de référence utilisée ici applique un tarif uniforme.
+
 ## Organisation
 
 - `data/raw/` : fichiers originaux, jamais modifiés. Les exports SINERT observés sont des CSV séparés par `;` et des fichiers Excel.
