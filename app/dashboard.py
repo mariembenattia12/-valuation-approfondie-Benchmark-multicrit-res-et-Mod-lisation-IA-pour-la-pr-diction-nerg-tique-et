@@ -16,6 +16,7 @@ from src.tariff import power_factor_from_energy
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PROCESSED_PATH = PROJECT_ROOT / "data" / "processed" / "sinert_features.csv"
+CLEAN_PARQUET_PATH = PROJECT_ROOT / "data" / "processed" / "sinert_clean.parquet"
 PHASE2_DIRS = (
     PROJECT_ROOT / "phase2_benchmark_results",
     PROJECT_ROOT / "results" / "resultats_phase2",
@@ -68,6 +69,41 @@ def load_processed(path_string: str, size: int, modified_ns: int) -> pd.DataFram
     path = Path(path_string)
     if not path.is_file():
         return pd.DataFrame()
+
+    if path.suffix.casefold() == ".parquet":
+        frame = pd.read_parquet(path)
+        if "timestamp" not in frame.columns:
+            frame = frame.rename_axis("timestamp").reset_index()
+
+        physical_columns = {
+            "delta_ea_kwh": "AEa",
+            "delta_er_kvarh": "AEr",
+            "pmax_kw": "Pmax",
+            "smax_kva": "Smax",
+        }
+        missing = sorted(set(physical_columns).difference(frame.columns))
+        if missing:
+            raise ValueError(f"Colonnes physiques manquantes dans {path.name} : {missing}")
+
+        frame["timestamp"] = pd.to_datetime(frame["timestamp"], errors="coerce")
+        frame = (
+            frame.dropna(subset=["timestamp"])
+            .sort_values("timestamp")
+            .drop_duplicates("timestamp", keep="last")
+            .reset_index(drop=True)
+        )
+        for source_column, target_column in physical_columns.items():
+            frame[target_column] = pd.to_numeric(
+                frame[source_column], errors="coerce"
+            ).astype("float64")
+
+        frame["kW_avg"] = np.nan
+        frame["kVA_avg"] = np.nan
+        if "power_factor_estimated" not in frame:
+            frame["power_factor_estimated"] = power_factor_from_energy(
+                frame["AEa"].fillna(0), frame["AEr"].fillna(0)
+            )
+        return frame
 
     required = ["timestamp", RAW_AEA, RAW_AER, RAW_PMAX, RAW_SMAX]
     available = set(pd.read_csv(path, nrows=0).columns)
@@ -271,9 +307,18 @@ def historical_module(frame: pd.DataFrame, tariff: dict) -> None:
         st.warning("Aucune mesure sur cette période.")
         return
 
+    available_metrics = [
+        column
+        for column in METRIC_LABELS
+        if column in filtered and filtered[column].notna().any()
+    ]
+    if not available_metrics:
+        st.warning("Aucune variable énergétique valide sur cette période.")
+        return
+
     metric = st.selectbox(
         "Paramètre à analyser",
-        list(METRIC_LABELS),
+        available_metrics,
         format_func=lambda value: METRIC_LABELS[value],
     )
     _render_historical_cards(filtered, tariff)
@@ -699,7 +744,10 @@ def alerts_module(frame: pd.DataFrame, predictions: pd.DataFrame, tariff: dict) 
         c2.info("Facteur de puissance prédit indisponible.")
 
 
-processed_signature = _file_signature(PROCESSED_PATH)
+processed_path = (
+    PROCESSED_PATH if PROCESSED_PATH.is_file() else CLEAN_PARQUET_PATH
+)
+processed_signature = _file_signature(processed_path)
 frame = load_processed(*processed_signature)
 prediction_path = _prediction_file()
 predictions = (
