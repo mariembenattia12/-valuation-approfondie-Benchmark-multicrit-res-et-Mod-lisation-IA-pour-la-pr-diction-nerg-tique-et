@@ -1,0 +1,39 @@
+\chapter{Introduction générale}
+
+\section{Contexte et problématique}
+La maîtrise de la demande électrique repose sur deux capacités complémentaires : observer suffisamment finement le comportement des charges et anticiper les évolutions à court terme. Dans un site tertiaire ou universitaire, la consommation résulte de l'occupation, des horaires de fonctionnement, des équipements techniques et des événements exceptionnels. Une mesure agrégée ne suffit donc pas à expliquer les pointes, les creux et les variations du facteur de puissance.
+
+Le projet SINERT étudie ces phénomènes à partir de mesures d'un compteur virtuel \code{EM\_VIRTUAL}. L'objectif est de construire une chaîne reproductible allant des fichiers bruts jusqu'à une aide à la décision : nettoyage, indicateurs, fenêtres temporelles, prévision de plusieurs grandeurs électriques, comparaison des modèles et estimation tarifaire.
+
+\section{Objectifs}
+Les objectifs spécifiques sont les suivants :
+\begin{itemize}
+  \item construire une grille temporelle cohérente à 15 minutes et documenter les trous de mesure ;
+  \item dériver les incréments d'énergie active et réactive, les demandes Pmax et Smax et les variables calendaires ;
+  \item comparer quatorze modèles selon plusieurs métriques, quatre cibles et un découpage temporel sans mélange futur-passé ;
+  \item calculer une simulation de facturation à partir du tarif effectivement disponible, sans inventer les composantes contractuelles absentes ;
+  \item fournir des artefacts vérifiables : configurations JSON, métriques CSV, prédictions, modèles sauvegardés et figures.
+\end{itemize}
+
+\section{Architecture globale}
+La chaîne est organisée en trois phases analytiques, complétées par un tableau de bord Streamlit. La phase 1 transforme les fichiers bruts en séries temporelles nettoyées et en variables de comportement. La phase 2 exploite ces séries pour produire des prédictions natives à l'horizon annoncé. La phase 3 aligne les prédictions et les mesures sur les timestamps partagés afin de simuler la facture.
+
+\begin{figure}[H]
+\centering
+\fbox{\begin{minipage}{0.9\textwidth}
+\centering
+\textbf{Fichiers SINERT} $\rightarrow$ \textbf{Ingestion et grille 15 min} $\rightarrow$ \textbf{Variables AEa, AEr, Pmax, Smax}\\[4pt]
+\rule{0.75\textwidth}{0.4pt}\\[4pt]
+\textbf{Phase 1 : qualité et comportement} $\rightarrow$ \textbf{Phase 2 : fenêtres et modèles} $\rightarrow$ \textbf{Phase 3 : tarifs et réconciliation}\\[4pt]
+\rule{0.75\textwidth}{0.4pt}\\[4pt]
+\textbf{Résultats CSV/JSON, figures, modèles} $\rightarrow$ \textbf{Dashboard SCADA}
+\end{minipage}}
+\caption{Architecture fonctionnelle des trois phases du projet SINERT.}
+\label{fig:architecture}
+\end{figure}
+
+\section{Organisation du rapport}
+Le chapitre 2 décrit le corpus et le prétraitement. Le chapitre 3 présente la construction du benchmark et les résultats effectivement exportés. Le chapitre 4 traite la simulation tarifaire. Le chapitre 5 discute la cohérence de la chaîne, ses limites et ses perspectives. La conclusion synthétise les contributions et les conditions nécessaires à une facture mensuelle complète.
+
+\section{Méthode de vérification des résultats}
+Les valeurs de ce rapport ont été confrontées aux fichiers de configuration et aux exports courants, en priorité \code{quality\_report.json}, \code{benchmark\_configuration\_15min.json}, \code{benchmark\_ranking\_global.csv}, \code{benchmark\_ranking\_by\_target.csv}, \code{phase3\_facturation\_resume.csv} et \code{phase4\_classement.csv}. L'ancien rapport contient des valeurs historiques différentes ; lorsqu'une contradiction existe, le présent document retient l'export courant et signale la contradiction au lieu de la supprimer.

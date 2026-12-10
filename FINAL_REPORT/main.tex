@@ -1,0 +1,115 @@
+\documentclass[12pt,a4paper,oneside]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{amsmath,amssymb}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+
+\geometry{margin=2.5cm}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\graphicspath{{../results/}{../phase2_benchmark_results/figures/}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{Projet SINERT}
+\rhead{Rapport final}
+\cfoot{\thepage}
+
+\newcommand{\placeholder}[1]{\textit{[#1 à compléter]}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{1.5cm}
+{\Large Projet d'ingénierie\par}
+\vspace{1.2cm}
+{\Huge\bfseries Analyse, prévision et simulation de la facturation électrique\par}
+\vspace{0.4cm}
+{\LARGE Projet SINERT -- SUP'COM\par}
+\vspace{1.4cm}
+\rule{\textwidth}{0.8pt}\par
+\vspace{0.5cm}
+{\large Rapport académique et scientifique\par}
+\vspace{0.5cm}
+\rule{\textwidth}{0.8pt}\par
+\vfill
+\begin{tabular}{ll}
+Auteur : & \placeholder{nom et prénom}\\
+Encadrant : & \placeholder{nom de l'encadrant}\\
+Établissement : & SUP'COM\\
+Date : & 10 décembre 2026
+\end{tabular}
+\vfill
+\end{titlepage}
+
+\chapter*{Remerciements}
+\addcontentsline{toc}{chapter}{Remerciements}
+Je remercie \placeholder{les personnes et organismes à mentionner} pour leur accompagnement et pour la mise à disposition des données nécessaires à l'étude du système énergétique de SUP'COM.
+
+\chapter*{Résumé}
+\addcontentsline{toc}{chapter}{Résumé}
+Ce rapport présente l'analyse d'un jeu de données électriques SINERT et la mise en œuvre de trois phases complémentaires : prétraitement et analyse des mesures, prévision multi-modèle à 15 minutes, puis simulation de facturation. Le corpus traité comprend 684 fichiers et 129\,420 lignes brutes. Après déduplication, la grille temporelle de référence contient 128\,737 intervalles de 15 minutes entre juin 2022 et février 2026. Les défauts de couverture sont conservés et documentés plutôt que masqués.
+
+La phase de benchmark compare quatorze modèles sur quatre sorties : énergie active incrémentale (AEa), énergie réactive incrémentale (AEr), demande active maximale (Pmax) et demande apparente maximale (Smax). Les exports actuels contiennent 18\,816 points de test par modèle. Deux artefacts de classement ne sont pas identiques : le ranking natif place Random Forest, LightGBM et Naive_t96 en tête, tandis que le classement Phase 4 intégrant les ressources et la facturation place Naive_t96, XGBoost et SVR en tête. Cette contradiction est conservée et analysée. La phase de facturation applique uniquement le tarif uniforme effectivement configuré, soit 0,291 TND/kWh. Elle produit une estimation sur les timestamps partagés, avec une couverture de 70,68\,%; elle ne constitue donc pas une facture calendaire complète.
+
+\textbf{Mots-clés :} séries temporelles, énergie électrique, prévision, benchmarking, facturation, SINERT, facteur de puissance.
+
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+This report analyzes SINERT electrical measurements through three phases: data preprocessing and exploratory analysis, multi-model forecasting at 15-minute resolution, and electricity billing simulation. The processed corpus contains 684 files and 129,420 raw rows. After timestamp deduplication, the reference grid contains 128,737 quarter-hour intervals between June 2022 and February 2026, with missing periods explicitly preserved and reported.
+
+Fourteen forecasting models are evaluated for active energy increments, reactive energy increments, maximum active demand and maximum apparent demand. The current exports contain 18,816 test points per model. The current multi-criteria ranking puts Random Forest, LightGBM and Naive_t96 in the first three positions, while target-wise winners differ. Billing uses the configured uniform energy price of 0.291 TND/kWh. Because the shared prediction timestamps cover only 70.68\% of the real grid, the resulting amounts are estimates over available timestamps rather than complete calendar-month invoices.
+
+\textbf{Keywords:} time series, electrical energy, forecasting, benchmarking, billing, SINERT, power factor.
+
+\chapter*{Liste des abréviations}
+\addcontentsline{toc}{chapter}{Liste des abréviations}
+\begin{longtable}{>{\bfseries}p{3cm}p{11cm}}
+AEa & Active Energy accumulation/increment, énergie active incrémentale (kWh)\\
+AEr & Reactive Energy accumulation/increment, énergie réactive incrémentale (kvarh)\\
+MAPE & Mean Absolute Percentage Error\\
+MAE & Mean Absolute Error\\
+RMSE & Root Mean Square Error\\
+R\textsuperscript{2} & Coefficient de détermination\\
+PF & Power Factor, facteur de puissance\\
+Pmax & Demande active maximale (kW)\\
+Smax & Demande apparente maximale (kVA)\\
+SCADA & Supervisory Control and Data Acquisition\\
+STEG & Société Tunisienne de l'Électricité et du Gaz
+\end{longtable}
+
+\listoffigures
+\listoftables
+\tableofcontents
+
+\include{chapters/introduction}
+\include{chapters/phase1}
+\include{chapters/phase2}
+\include{chapters/phase3}
+\include{chapters/discussion}
+\include{chapters/conclusion}
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\appendix
+\chapter{Inventaire reproductible des artefacts}
+Les fichiers sources et les résultats utilisés pour ce rapport sont listés dans le fichier \code{README.md} du livrable. Les chemins relatifs cités dans les chapitres renvoient aux exports présents dans le projet d'origine. Aucune copie des données brutes n'est incorporée au livrable afin de préserver leur intégrité.
+
+\end{document}

@@ -14,6 +14,7 @@ from src.phase3_billing import (
     _load_complete_real_grid,
 )
 from src.phase4_evaluation import _mape_without_zero, _prepare_resource_criteria
+from src.phase3_billing_native import _invoice_month_coverage
 from src.benchmark_native_15min import FEATURES, _make_windows
 from src.benchmark_native_all_models import MODEL_NAMES
 
@@ -134,6 +135,16 @@ class PhaseCorrectionTests(unittest.TestCase):
         self.assertTrue(pd.isna(prepared.loc[0, "parameter_count"]))
         self.assertFalse(bool(prepared.loc[1, "parameter_count_missing"]))
         self.assertIn("parameter_count", resource_notes)
+
+
+    def test_invoice_month_requires_every_quarter_hour(self):
+        complete = pd.Series(
+            pd.date_range("2026-09-01", periods=30 * 96, freq="15min")
+        )
+        self.assertEqual(_invoice_month_coverage(complete, "2026-09"), (2880, 2880, True))
+
+        incomplete = complete.drop(index=100).reset_index(drop=True)
+        self.assertEqual(_invoice_month_coverage(incomplete, "2026-09"), (2879, 2880, False))
 
 
 if __name__ == "__main__":

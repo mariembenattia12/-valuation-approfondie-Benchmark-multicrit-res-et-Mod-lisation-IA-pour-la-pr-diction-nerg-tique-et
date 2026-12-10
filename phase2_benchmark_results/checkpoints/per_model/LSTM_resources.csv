@@ -1,0 +1,2 @@
+model,training_time_seconds,parameter_count,parameter_source
+LSTM,19.687575042999924,134784.0,tensorflow_model_count_params

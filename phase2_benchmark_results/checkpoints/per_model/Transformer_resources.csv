@@ -1,0 +1,2 @@
+model,training_time_seconds,parameter_count,parameter_source
+Transformer,21.045254923000357,149568.0,tensorflow_model_count_params

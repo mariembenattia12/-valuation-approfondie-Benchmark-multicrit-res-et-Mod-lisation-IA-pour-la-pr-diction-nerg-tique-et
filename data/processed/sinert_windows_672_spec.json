@@ -1,0 +1,45 @@
+{
+  "feature_columns": [
+    "EM_VIRTUAL kWh (kWh) [ABS]",
+    "EM_VIRTUAL kvarh (kvarh) [ABS]",
+    "EM_VIRTUAL kW dmd (kW) [MAX]",
+    "EM_VIRTUAL kVA dmd (kVA) [MAX]",
+    "hour",
+    "day_of_week",
+    "is_weekend",
+    "hour_sin",
+    "hour_cos",
+    "day_of_week_sin",
+    "day_of_week_cos"
+  ],
+  "physical_features": [
+    "EM_VIRTUAL kWh (kWh) [ABS]",
+    "EM_VIRTUAL kvarh (kvarh) [ABS]",
+    "EM_VIRTUAL kW dmd (kW) [MAX]",
+    "EM_VIRTUAL kVA dmd (kVA) [MAX]"
+  ],
+  "calendar_features": [
+    "hour",
+    "day_of_week",
+    "is_weekend",
+    "hour_sin",
+    "hour_cos",
+    "day_of_week_sin",
+    "day_of_week_cos"
+  ],
+  "target_column": "EM_VIRTUAL kW sys (kW) [AVG]",
+  "window_size_steps": 672,
+  "steps_per_day": 96,
+  "context_days": 7,
+  "stride_steps": 96,
+  "horizon_steps": 1,
+  "X_shape": [
+    1322,
+    672,
+    11
+  ],
+  "y_shape": [
+    1322
+  ],
+  "dtype": "float32"
+}

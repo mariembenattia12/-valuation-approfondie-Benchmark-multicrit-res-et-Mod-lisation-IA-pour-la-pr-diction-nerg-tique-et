@@ -1,0 +1,89 @@
+\chapter{Phase 2 -- Prévision énergétique et benchmarking}
+
+\section{Formulation du problème}
+La phase 2 est formulée comme une prévision multivariée des quatre sorties AEa, AEr, Pmax et Smax. Les exportations de benchmark natif indiquent une fenêtre de contexte de 672 pas et un horizon de 96 pas, soit respectivement sept jours d'historique et 24 heures de prédiction à 15 minutes. Les variables d'entrée combinent les quatre cibles historiques, les puissances système moyennes, le facteur de puissance estimé et les composantes calendaires sinusoïdales.
+
+\section{Construction des fenêtres et séparation temporelle}
+La séparation est chronologique : 912 fenêtres d'entraînement, 195 fenêtres de validation et 196 fenêtres de test dans la configuration actuelle. Le test contient 18\,816 valeurs par modèle, soit 196 blocs de 96 pas. Aucune interpolation n'est utilisée dans l'export natif. La configuration courante est celle de \code{phase2\_benchmark\_results/benchmark\_configuration\_15min.json}.
+
+Une contradiction doit être signalée : le code de génération a été préparé pour une production continue avec un pas de 15 minutes, mais l'artefact actuellement exporté porte encore \code{stride\_steps=96}. Le présent chapitre décrit donc les résultats réellement disponibles, et non une exécution hypothétique du nouveau réglage \code{stride=1}.
+
+\section{Modèles et environnement}
+Les quatorze modèles terminés sont : BiLSTM, CNN1D, CNN\_LSTM, GRU, LSTM, LightGBM, Naive\_t672, Naive\_t96, Random Forest, ResNet1D\_TCN, SARIMAX, SVR, Transformer et XGBoost. Les réseaux neuronaux sont sauvegardés au format Keras dans \code{phase2\_benchmark\_results/models/}. Les modèles classiques et les réseaux disposent de fichiers de métriques, prédictions et ressources dans les sous-dossiers de checkpoints.
+
+Les transformations apprises sont ajustées sur l'entraînement dans les scripts de benchmark. La qualité est évaluée sur le test ordonné avec MAPE, RMSE, MAE et R\textsuperscript{2}. Le MAPE exclut les réalisations nulles ; le nombre de valeurs exclues est donc pertinent pour AEr et, dans une moindre mesure, pour Pmax et Smax.
+
+\section{Résultats globaux}
+Le tableau \ref{tab:phase2-global} reprend le classement multicritère effectivement exporté en phase 4 à partir des prédictions natives. Les scores combinent les erreurs de prévision, la demande de pointe, l'écart de facturation et le temps d'entraînement. Le nombre de paramètres est conservé comme information mais ne peut pas entrer de manière homogène dans le score, car il manque pour les estimateurs classiques.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Classement global courant des quatorze modèles.}
+\label{tab:phase2-global}
+\begin{tabular}{r l r r r r r r}
+\toprule
+Rang & Modèle & MAPE (\%) & MAE & RMSE & R\textsuperscript{2} & Écart facture (\%) & Score\\
+\midrule
+1 & Naive\_t96 & 25,827 & 7,012 & 13,140 & 0,580 & 1,362 & 0,928\\
+2 & XGBoost & 27,604 & 6,684 & 11,771 & 0,664 & 1,621 & 0,853\\
+3 & SVR & 27,193 & 6,832 & 11,850 & 0,653 & 3,642 & 0,839\\
+4 & LSTM & 27,165 & 6,941 & 11,759 & 0,666 & 4,951 & 0,838\\
+5 & CNN\_LSTM & 31,291 & 7,791 & 12,075 & 0,648 & 2,177 & 0,827\\
+6 & LightGBM & 27,829 & 6,833 & 11,962 & 0,657 & 0,057 & 0,814\\
+7 & GRU & 28,190 & 6,917 & 11,558 & 0,675 & 6,394 & 0,807\\
+8 & Random Forest & 28,266 & 6,691 & 11,604 & 0,676 & 0,326 & 0,767\\
+9 & BiLSTM & 33,548 & 8,346 & 13,008 & 0,584 & 8,564 & 0,678\\
+10 & CNN1D & 39,653 & 8,934 & 14,063 & 0,510 & 5,908 & 0,650\\
+11 & ResNet1D\_TCN & 38,112 & 9,284 & 14,631 & 0,475 & 7,345 & 0,609\\
+12 & Naive\_t672 & 48,854 & 9,850 & 17,694 & 0,237 & 5,845 & 0,607\\
+13 & Transformer & 38,054 & 9,381 & 15,273 & 0,438 & 7,227 & 0,599\\
+14 & SARIMAX & 65,897 & 13,671 & 20,281 & -0,053 & 10,218 & 0,140\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le classement actuel ne doit pas être confondu avec une sélection universelle. Naive\_t96 obtient le meilleur score composite, tandis que GRU possède un R\textsuperscript{2} légèrement supérieur à plusieurs modèles mais un écart de facture élevé. LightGBM réalise l'écart financier le plus faible du tableau, 0,0566\%, sans être premier au score global. Cette dissociation justifie l'emploi de plusieurs critères.
+
+\section{Comparaison par variable cible}
+Le tableau \ref{tab:phase2-targets} présente, pour chaque cible, le meilleur MAPE exporté et les métriques associées. Les lignes proviennent de \code{benchmark\_ranking\_by\_target.csv}; le choix est donc effectué cible par cible et non à partir de la moyenne globale.
+
+\begin{table}[H]
+\centering
+\caption{Meilleur MAPE par cible dans l'export courant.}
+\label{tab:phase2-targets}
+\begin{tabular}{l l r r r r}
+\toprule
+Cible & Modèle & MAPE (\%) & MAE & RMSE & R\textsuperscript{2}\\
+\midrule
+AEa (kWh) & SVR & 16,723 & 2,839 & 4,853 & 0,633\\
+AEr (kvarh) & Naive\_t96 & 52,830 & 1,199 & 2,587 & 0,671\\
+Pmax (kW) & XGBoost & 16,554 & 11,085 & 19,254 & 0,638\\
+Smax (kVA) & XGBoost & 16,258 & 11,734 & 20,737 & 0,633\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Pour AEr, 9\,137 valeurs nulles sont exclues du MAPE ; la valeur doit donc être lue comme une erreur relative sur les intervalles non nuls. Pour Pmax et Smax, 13 valeurs nulles sont exclues. Les écarts de pointe sont également importants : XGBoost sous-estime les pointes Pmax et Smax d'environ 45,45\% et 44,25\% dans les lignes détaillées. À l'inverse, Naive\_t96 reproduit la pointe de référence dans les exports, mais il ne domine pas toutes les métriques d'erreur.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\textwidth]{ranking_global.png}
+\caption{Classement global exporté pour le benchmark courant.}
+\label{fig:phase2-ranking}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\textwidth]{real_vs_predicted_by_target.png}
+\caption{Comparaison des valeurs réelles et prédites par variable cible.}
+\label{fig:phase2-real-pred}
+\end{figure}
+
+\section{Lecture critique des familles de modèles}
+Les références naïves sont compétitives pour les pointes et la facture, car elles reproduisent une structure répétitive du signal. Elles restent toutefois limitées lorsqu'un régime change. Les modèles d'arbres et de boosting, notamment XGBoost et LightGBM, obtiennent de bons compromis entre précision et coût de calcul. Random Forest est premier dans le classement global du fichier de ranking, mais son MAPE agrégé n'est pas le plus faible.
+
+Les réseaux récurrents et convolutifs capturent des dépendances temporelles, mais leurs résultats varient fortement selon la cible. Le GRU atteint le meilleur R\textsuperscript{2} du tableau global courant, tandis que CNN1D, ResNet1D\_TCN et Transformer sont pénalisés par des erreurs plus fortes sur les énergies et les pointes. SARIMAX est le dernier du classement exporté et son R\textsuperscript{2} est négatif ; ce résultat ne signifie pas que la méthode est théoriquement inadéquate, mais qu'elle est mal adaptée à cette configuration de variables, de trous et d'horizon.
+
+\section{Reproductibilité et contradiction avec les anciens artefacts}
+Le workspace contient également des résultats historiques dans \code{results/resultats\_phase2/} et un ancien texte de rapport. Le benchmark courant à quatorze modèles est celui de \code{phase2\_benchmark\_results/}. Les valeurs de l'ancien rapport qui plaçaient GRU en tête ne correspondent pas au classement actuellement exporté. Le présent document retient les exports courants et conserve cette différence comme une limite de traçabilité à résorber par un manifeste unique de versionnement des résultats.

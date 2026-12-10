@@ -1,0 +1,21 @@
+{
+  "window_file": "data\\processed\\sinert_windows_672.npz",
+  "target": "EM_VIRTUAL kW sys (kW) [AVG]",
+  "split_fractions": {
+    "train": 0.7,
+    "validation": 0.15,
+    "test": 0.15
+  },
+  "split_sizes": {
+    "train": 925,
+    "validation": 198,
+    "test": 199
+  },
+  "models": [
+    "moyenne_entrainement",
+    "persistance_1_jour",
+    "random_forest"
+  ],
+  "random_forest_estimators": 200,
+  "random_forest_training_seconds": 73.966
+}

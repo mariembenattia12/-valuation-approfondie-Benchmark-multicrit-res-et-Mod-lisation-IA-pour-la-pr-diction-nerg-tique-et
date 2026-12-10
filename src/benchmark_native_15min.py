@@ -78,23 +78,37 @@ def _make_windows(
     window_size: int,
     horizon: int,
     stride: int,
+    target_start: object | None = None,
+    target_end: object | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     features = frame[FEATURES].to_numpy(dtype=np.float32)
     targets = frame[TARGETS].to_numpy(dtype=np.float32)
     timestamps = frame["timestamp"].to_numpy()
     timestamp_steps = np.diff(timestamps)
     expected_step = np.timedelta64(15, "m")
+    minimum_target = (
+        np.datetime64(pd.Timestamp(target_start)) if target_start is not None else None
+    )
+    maximum_target = (
+        np.datetime64(pd.Timestamp(target_end)) if target_end is not None else None
+    )
     x_rows: list[np.ndarray] = []
     y_rows: list[np.ndarray] = []
     target_times: list[np.ndarray] = []
     for start in range(0, len(frame) - window_size - horizon + 1, stride):
         input_end = start + window_size
-        target_end = input_end + horizon
-        if not np.all(timestamp_steps[start : target_end - 1] == expected_step):
+        target_stop = input_end + horizon
+        first_target = timestamps[input_end]
+        last_target = timestamps[target_stop - 1]
+        if minimum_target is not None and first_target < minimum_target:
+            continue
+        if maximum_target is not None and last_target > maximum_target:
+            continue
+        if not np.all(timestamp_steps[start : target_stop - 1] == expected_step):
             continue
         x_rows.append(features[start:input_end])
-        y_rows.append(targets[input_end:target_end])
-        target_times.append(timestamps[input_end:target_end])
+        y_rows.append(targets[input_end:target_stop])
+        target_times.append(timestamps[input_end:target_stop])
     if not x_rows:
         raise ValueError("La série est trop courte pour construire les fenêtres natives.")
     return np.stack(x_rows), np.stack(y_rows), np.stack(target_times)
@@ -151,7 +165,8 @@ def run_native_benchmark(
     *,
     window_size: int = 672,
     horizon: int = 96,
-    stride: int = 96,
+    stride: int = 1,
+    train_stride: int = 96,
     epochs: int = 12,
 ) -> dict[str, object]:
     """Train native 15-minute baselines and a direct multi-horizon GRU."""
@@ -159,13 +174,26 @@ def run_native_benchmark(
     output_dir = root / "results" / "resultats_phase2"
     output_dir.mkdir(parents=True, exist_ok=True)
     frame = _load_interval_frame(root)
-    x, y, target_times = _make_windows(frame, window_size, horizon, stride)
+    if stride < 1 or train_stride < 1:
+        raise ValueError("stride and train_stride must be positive 15-minute steps")
+    x, y, target_times = _make_windows(
+        frame, window_size, horizon, train_stride
+    )
     n_samples = len(x)
     train_end = int(n_samples * 0.70)
     validation_end = int(n_samples * 0.85)
-    x_train, x_val, x_test = x[:train_end], x[train_end:validation_end], x[validation_end:]
-    y_train, y_val, y_test = y[:train_end], y[train_end:validation_end], y[validation_end:]
-    times_test = target_times[validation_end:]
+    x_train, x_val = x[:train_end], x[train_end:validation_end]
+    y_train, y_val = y[:train_end], y[train_end:validation_end]
+    prediction_start = target_times[validation_end, 0]
+    prediction_end = target_times[-1, -1]
+    x_test, y_test, times_test = _make_windows(
+        frame,
+        window_size,
+        horizon,
+        stride,
+        target_start=prediction_start,
+        target_end=prediction_end,
+    )
     scaled_x, scaled_y, y_mean, y_std = _scale_train_only(
         x_train, [x_val, x_test], y_train, [y_val, y_test]
     )
@@ -200,6 +228,7 @@ def run_native_benchmark(
                     model=model_name,
                     split="test",
                     target_timestamp=pd.to_datetime(times_test[row_index]),
+                    forecast_origin=pd.to_datetime(times_test[row_index, 0]),
                 )
             )
 
@@ -241,6 +270,7 @@ def run_native_benchmark(
                 model="GRU_native_15min",
                 split="test",
                 target_timestamp=pd.to_datetime(times_test[row_index]),
+                forecast_origin=pd.to_datetime(times_test[row_index, 0]),
             )
         )
 
@@ -250,10 +280,14 @@ def run_native_benchmark(
             "model",
             "split",
             "target_timestamp",
+            "forecast_origin",
             *[f"real_{target}" for target in TARGETS],
             *[f"pred_{target}" for target in TARGETS],
         ]
-    ].sort_values(["model", "target_timestamp"])
+        ].sort_values(["model", "target_timestamp", "forecast_origin"])
+    prediction_frame = prediction_frame.drop_duplicates(
+        ["model", "target_timestamp"], keep="first"
+    ).drop(columns=["forecast_origin"])
     prediction_path = output_dir / "benchmark_predictions_all_models_15min.csv"
     metrics_path = output_dir / "benchmark_metrics_all_models_15min.csv"
     resource_path = output_dir / "benchmark_resource_usage_15min.csv"
@@ -266,12 +300,14 @@ def run_native_benchmark(
         "window_size_steps": window_size,
         "horizon_steps": horizon,
         "stride_steps": stride,
+        "training_stride_steps": train_stride,
+        "continuous_15min_predictions": stride == 1,
         "frequency_minutes": 15,
         "models": ["Native_Naive_Daily", "Native_Naive_Weekly", "GRU_native_15min"],
         "features": FEATURES,
         "targets": TARGETS,
         "split_sizes": {"train": train_end, "validation": validation_end - train_end, "test": n_samples - validation_end},
-        "prediction_rows_per_model": int(len(times_test) * horizon),
+        "prediction_rows_per_model": int(prediction_frame.groupby("model").size().min()),
         "prediction_timestamp_min": str(pd.to_datetime(times_test.min())),
         "prediction_timestamp_max": str(pd.to_datetime(times_test.max())),
         "interpolation_used": False,

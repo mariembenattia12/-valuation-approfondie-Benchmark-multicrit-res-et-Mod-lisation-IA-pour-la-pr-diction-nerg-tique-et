@@ -180,6 +180,7 @@ def _append_predictions(
                 model=model_name,
                 split="test",
                 target_timestamp=pd.to_datetime(timestamps[row_index]),
+                forecast_origin=pd.to_datetime(timestamps[row_index, 0]),
             )
         )
 
@@ -189,27 +190,45 @@ def run_native_all_models(
     *,
     window_size: int = 672,
     horizon: int = 96,
-    stride: int = 96,
+    stride: int = 1,
+    train_stride: int = 96,
     epochs: int = 12,
     models: list[str] | None = None,
 ) -> dict[str, object]:
-    """Train/export the 14 native models; ``models`` can limit a local smoke run."""
+    """Train/export native models with one forecast origin per 15 minutes by default.
+
+    ``stride=1`` is required for monthly invoicing. Larger strides are allowed
+    only for explicitly requested smoke benchmarks.
+    """
     root = Path(project_root).resolve()
     output_dir = root / "results" / "resultats_phase2"
     output_dir.mkdir(parents=True, exist_ok=True)
     selected = models or MODEL_NAMES
+    if stride < 1 or train_stride < 1:
+        raise ValueError("stride and train_stride must be positive 15-minute steps")
     unknown = sorted(set(selected).difference(MODEL_NAMES))
     if unknown:
         raise ValueError(f"Modèles inconnus : {unknown}")
 
     frame = _load_interval_frame(root)
-    x, y, target_times = _make_windows(frame, window_size, horizon, stride)
+    x, y, target_times = _make_windows(
+        frame, window_size, horizon, train_stride
+    )
     n_samples = len(x)
     train_end = int(n_samples * 0.70)
     validation_end = int(n_samples * 0.85)
-    x_train, x_val, x_test = x[:train_end], x[train_end:validation_end], x[validation_end:]
-    y_train, y_val, y_test = y[:train_end], y[train_end:validation_end], y[validation_end:]
-    test_times = target_times[validation_end:]
+    x_train, x_val = x[:train_end], x[train_end:validation_end]
+    y_train, y_val = y[:train_end], y[train_end:validation_end]
+    prediction_start = target_times[validation_end, 0]
+    prediction_end = target_times[-1, -1]
+    x_test, y_test, test_times = _make_windows(
+        frame,
+        window_size,
+        horizon,
+        stride,
+        target_start=prediction_start,
+        target_end=prediction_end,
+    )
     scaled_x, scaled_y, y_mean, y_std = _scale_train_only(
         x_train, [x_val, x_test], y_train, [y_val, y_test]
     )
@@ -290,10 +309,15 @@ def run_native_all_models(
             "model",
             "split",
             "target_timestamp",
+            "forecast_origin",
             *[f"real_{target}" for target in TARGETS],
             *[f"pred_{target}" for target in TARGETS],
         ]
-    ].sort_values(["model", "target_timestamp"])
+    ].sort_values(["model", "target_timestamp", "forecast_origin"])
+    prediction_frame = prediction_frame.drop_duplicates(
+        ["model", "target_timestamp"], keep="first"
+    )
+    prediction_frame = prediction_frame.drop(columns=["forecast_origin"])
     prediction_frame.to_csv(output_dir / "benchmark_predictions_all_models_15min.csv", index=False)
     pd.DataFrame(metrics_rows).sort_values("mape_pct").to_csv(
         output_dir / "benchmark_metrics_all_models_15min.csv", index=False
@@ -305,12 +329,20 @@ def run_native_all_models(
         "window_size_steps": window_size,
         "horizon_steps": horizon,
         "stride_steps": stride,
+        "training_stride_steps": train_stride,
+        "continuous_15min_predictions": stride == 1,
         "frequency_minutes": 15,
         "models": selected,
         "features": FEATURES,
         "targets": TARGETS,
-        "split_sizes": {"train": train_end, "validation": validation_end - train_end, "test": n_samples - validation_end},
-        "prediction_rows_per_model": int(len(test_times) * horizon),
+        "split_sizes": {
+            "train": train_end,
+            "validation": validation_end - train_end,
+            "test": int(len(test_times)),
+        },
+        "prediction_rows_per_model": int(
+            prediction_frame.groupby("model").size().min()
+        ),
         "interpolation_used": False,
     }
     (output_dir / "benchmark_configuration_15min.json").write_text(

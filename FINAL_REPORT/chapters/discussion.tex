@@ -1,0 +1,36 @@
+\chapter{Discussion générale}
+
+\section{Cohérence entre les phases}
+La chaîne est cohérente sur le plan des unités et de la temporalité : la phase 1 dérive les incréments d'énergie et conserve le pas de 15 minutes ; la phase 2 utilise ces variables comme cibles et produit des blocs de 96 intervalles ; la phase 3 réutilise les timestamps pour calculer la facture. La traçabilité est renforcée par les fichiers de configuration et les exports séparés.
+
+La cohérence n'est toutefois pas synonyme de complétude. Les trous du corpus ont une conséquence directe sur les fenêtres valides et sur les timestamps partagés en facturation. Le fait de conserver la couverture dans les CSV est préférable à une interpolation silencieuse, mais il limite la portée de toute conclusion financière.
+
+\section{Contradictions entre artefacts}
+Deux niveaux de classement sont actuellement présents. Le fichier \code{phase2\_benchmark\_results/benchmark\_ranking\_global.csv} donne Random Forest, LightGBM et Naive\_t96 aux trois premiers rangs avec des scores respectifs de 0,93349, 0,92741 et 0,91286. Le fichier \code{results/resultats\_phase4/phase4\_classement.csv}, qui intègre explicitement le temps d'entraînement et l'écart financier exporté, donne Naive\_t96, XGBoost et SVR aux trois premiers rangs avec des scores de 0,92789, 0,85273 et 0,83871.
+
+Ces deux classements ne doivent pas être fusionnés. Ils reposent sur des agrégations ou des versions de résultats différentes. Le présent rapport expose les deux et utilise le second pour l'analyse de la phase 4, car il correspond au fichier de classement final qui référence les ressources et la facturation. Une correction de reproductibilité recommandée consiste à générer un manifeste unique contenant le hash des prédictions, la liste exacte des critères, les poids, la date d'exécution et le fichier de classement officiellement retenu.
+
+\section{Limites techniques}
+\begin{itemize}
+  \item Les longues périodes manquantes réduisent la continuité d'apprentissage et de facturation.
+  \item Le MAPE est difficile à interpréter pour AEr lorsque de nombreuses réalisations sont nulles ; les comptes exclus doivent rester visibles.
+  \item Les écarts de pointe Pmax/Smax restent élevés pour la majorité des modèles, même lorsque l'erreur moyenne est raisonnable.
+  \item Le contrat MT complet n'est pas disponible : Pph, Ppe, Pj, Ps et un éventuel taux de pénalité ne sont pas estimés.
+  \item Les résultats actuels indiquent encore \code{stride=96} dans la configuration exportée, alors que le code a été préparé pour le mode continu \code{stride=1}. Le nouveau mode doit être exécuté avant toute conclusion sur des prédictions à chaque quart d'heure.
+  \item Le corpus disponible est traité comme un compteur virtuel agrégé ; aucune désagrégation par compteur individuel n'est démontrée dans les exports analysés.
+\end{itemize}
+
+\section{Améliorations possibles}
+Les améliorations prioritaires sont :
+\begin{enumerate}
+  \item relancer les quatorze modèles avec un pas de test de 1 intervalle et exporter un manifeste de configuration mis à jour ;
+  \item construire un jeu de test mensuel complet, avec 2\,880 points pour un mois de 30 jours, et contrôler automatiquement les trous ;
+  \item compléter les variables exogènes disponibles, notamment calendrier validé, occupation et météo si elles sont autorisées avant l'instant de prévision ;
+  \item rapporter systématiquement des métriques par cible, par mois et par régime de charge ;
+  \item calibrer un modèle ou une combinaison dédiée aux pointes afin de réduire l'erreur de demande maximale ;
+  \item figer les dépendances et les versions d'exécution avec un environnement distant documenté ;
+  \item faire valider le contrat tarifaire MT avant d'ajouter une quelconque pénalité financière.
+\end{enumerate}
+
+\section{Perspectives}
+Le tableau de bord Streamlit peut devenir un outil SCADA d'aide à la décision en ajoutant une ingestion incrémentale, une surveillance de fraîcheur, des alertes persistantes et une comparaison entre prévision et mesure au fil de l'eau. La facturation devra rester séparée de la visualisation tant que la grille mensuelle complète n'est pas garantie.

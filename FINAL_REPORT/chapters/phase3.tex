@@ -1,0 +1,65 @@
+\chapter{Phase 3 -- Tarification et simulation de facturation}
+
+\section{Données tarifaires disponibles}
+La configuration tarifaire courante indique un mode \code{uniforme\_facture} et un prix énergie de 291 millimes/kWh, soit 0,291 TND/kWh. Une puissance souscrite de 600 kVA est renseignée dans les exports. Le présent rapport n'invente pas les puissances Pph, Ppe, Pj et Ps : le contrat MT complet nécessaire pour les déterminer n'est pas disponible dans les artefacts exploitables.
+
+De même, la présence d'une règle de surveillance du facteur de puissance sous 0,90 est documentée, mais aucun taux monétaire de pénalité n'est fourni. Les résultats ne convertissent donc pas un déficit de PF en pénalité financière inventée. Les colonnes de sortie indiquent zéro mois sous 0,90 dans les lignes de synthèse actuelles ; ce résultat est interprété comme le résultat du calcul exporté, et non comme une preuve générale de conformité contractuelle.
+
+\section{Méthode de calcul}
+La facture réelle et les factures prédites sont calculées sur les timestamps communs à la grille réelle et aux prédictions. Pour un ensemble d'intervalles $\mathcal{T}$, le coût énergie est :
+\[
+  C_{\mathrm{énergie}} = 0{,}291 \sum_{t \in \mathcal{T}} AEa_t.
+\]
+Les composantes fixes et les règles contractuelles sont reprises uniquement lorsqu'elles sont effectivement définies dans la configuration. Les plages horaires sont conservées pour la ventilation analytique, mais le prix utilisé pour le calcul de la facture est uniforme.
+
+\section{Résultats de facturation}
+Le fichier \code{phase3\_facturation\_resume.csv} contient 14 modèles, 18\,816 points de facturation par modèle, une fréquence de 15 minutes et une couverture de 0,7068104. La facture réelle calculée sur les timestamps partagés vaut 135\,720,68 TND pour chaque ligne de comparaison. Les montants prédits et les écarts sont détaillés au tableau \ref{tab:billing}.
+
+\begin{longtable}{lrrr r}
+\caption{Facturation calculée sur les timestamps disponibles.}\label{tab:billing}\\
+\toprule
+Modèle & Réel (TND) & Prédit (TND) & Écart (TND) & Écart (\%)\\
+\midrule
+\endfirsthead
+\toprule
+Modèle & Réel (TND) & Prédit (TND) & Écart (TND) & Écart (\%)\\
+\midrule
+\endhead
+LightGBM & 135720,68 & 135643,90 & 76,78 & 0,057\\
+Random Forest & 135720,68 & 136163,00 & 442,31 & 0,326\\
+Naive\_t96 & 135720,68 & 133871,50 & 1849,18 & 1,362\\
+XGBoost & 135720,68 & 133519,99 & 2200,70 & 1,621\\
+CNN\_LSTM & 135720,68 & 132766,10 & 2954,58 & 2,177\\
+SVR & 135720,68 & 130777,50 & 4943,19 & 3,642\\
+LSTM & 135720,68 & 129000,53 & 6720,15 & 4,951\\
+Naive\_t672 & 135720,68 & 127787,78 & 7932,90 & 5,845\\
+CNN1D & 135720,68 & 127702,19 & 8018,49 & 5,908\\
+GRU & 135720,68 & 127042,49 & 8678,20 & 6,394\\
+Transformer & 135720,68 & 125911,69 & 9808,99 & 7,227\\
+ResNet1D\_TCN & 135720,68 & 125751,71 & 9968,98 & 7,345\\
+BiLSTM & 135720,68 & 124098,14 & 11622,55 & 8,564\\
+SARIMAX & 135720,68 & 121852,09 & 13868,60 & 10,218\\
+\bottomrule
+\end{longtable}
+
+LightGBM possède le plus faible écart financier absolu et relatif dans l'export, avec 76,78 TND et 0,0566\%. SARIMAX possède l'écart le plus élevé, 13\,868,60 TND et 10,218\%. Ces écarts sont calculés sur une période partielle commune et ne doivent pas être présentés comme une facture mensuelle complète.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\textwidth}
+\includegraphics[width=\textwidth]{resultats_phase3/phase3_facturation_reel_vs_predit.png}
+\caption{Montants réels et prédits.}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.48\textwidth}
+\includegraphics[width=\textwidth]{resultats_phase3/phase3_ecart_financier_pct.png}
+\caption{Écart financier relatif.}
+\end{subfigure}
+\caption{Résultats de la simulation tarifaire.}
+\label{fig:phase3-billing}
+\end{figure}
+
+\section{Limites de la facturation}
+La configuration courante précise que les prédictions sont natives à 15 minutes, mais que les modèles ne couvrent pas toute la grille réelle. La couverture est 70,68\%, le drapeau \code{complete\_15min\_real\_grid} est faux et \code{complete\_15min\_model\_predictions} est faux. Le résultat répond donc à une estimation comparative sur timestamps partagés, non à une facture complète de septembre 2026 ou d'un autre mois civil.
+
+La réconciliation tarifaire exportée à -0,000127 TND vérifie la cohérence arithmétique des paramètres de facture de référence. Elle ne valide pas la complétude de la série temporelle ni l'existence des composantes contractuelles absentes. Une étape ultérieure devra produire les 96 points par jour de manière continue et refuser toute facture si le mois cible contient des intervalles manquants.

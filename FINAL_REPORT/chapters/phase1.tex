@@ -1,0 +1,71 @@
+\chapter{Phase 1 -- Prétraitement et analyse des données}
+
+\section{Inventaire et structure du corpus}
+L'inventaire du projet contient des fichiers CSV et Excel dans \code{data/raw/SINERT\_DATA\_CONCENTRATOR/}, ainsi qu'un calendrier universitaire au format Excel. Le rapport de qualité courant indique 684 fichiers lus et 129\,420 lignes brutes pour le compteur \code{EM\_VIRTUAL}. Les doublons temporels supprimés à la frontière des fichiers sont au nombre de 3\,753, soit 125\,667 lignes après déduplication.
+
+Les grandeurs physiques principales sont identifiées par les noms de colonnes SINERT :
+\begin{itemize}
+  \item \code{EM\_VIRTUAL kWh (kWh) [ABS]} : énergie active cumulée ;
+  \item \code{EM\_VIRTUAL kvarh (kvarh) [ABS]} : énergie réactive cumulée ;
+  \item \code{EM\_VIRTUAL kW dmd (kW) [MAX]} : demande active maximale Pmax ;
+  \item \code{EM\_VIRTUAL kVA dmd (kVA) [MAX]} : demande apparente maximale Smax ;
+  \item \code{EM\_VIRTUAL kW sys (kW) [AVG]} et \code{EM\_VIRTUAL kVA sys (kVA) [AVG]} : puissances système moyennes.
+\end{itemize}
+
+La grille cible est au pas de 15 minutes. Elle s'étend du 1\textsuperscript{er} juin 2022 à 00:00 au 1\textsuperscript{er} février 2026 à 00:00 et comporte 128\,737 intervalles théoriques. Le rapport de qualité recense 3\,070 intervalles absents de la source. Les plus grands trous concernent août 2025 et le 29 avril 2023.
+
+\begin{table}[H]
+\centering
+\caption{Inventaire quantitatif de la phase 1.}
+\label{tab:phase1-inventory}
+\begin{tabular}{lr}
+\toprule
+Indicateur & Valeur\\
+\midrule
+Fichiers lus & 684\\
+Lignes brutes & 129\,420\\
+Doublons temporels supprimés & 3\,753\\
+Lignes après déduplication & 125\,667\\
+Intervalles de la grille 15 min & 128\,737\\
+Intervalles absents de la source & 3\,070\\
+Réinitialisations de compteur détectées & 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Nettoyage et contrôle de qualité}
+Les timestamps invalides ne sont pas présents dans l'export qualité courant. Les doublons sont supprimés après tri temporel. Les compteurs cumulés sont différenciés pour obtenir AEa et AEr ; les différences négatives et les situations incompatibles avec la physique sont contrôlées. Aucun reset de compteur, aucune demande négative et aucun indicateur de mesure nulle suspecte n'ont été signalés dans le rapport qualité.
+
+Les valeurs manquantes avant imputation représentent 4,9022\% pour les incréments d'énergie active et réactive, et 4,7314\% pour Pmax et Smax. La stratégie distingue les petits trous, interpolés linéairement, des trous plus longs, auxquels une valeur de référence du jour ou de la semaine peut être associée. Après traitement, 13\,264 valeurs ont été imputées, mais 2\,889 valeurs d'énergie et 2\,881 valeurs de demande restent non résolues. Cette décision est importante : l'imputation améliore la continuité exploitable sans prétendre reconstituer les périodes entièrement absentes.
+
+La détection des valeurs atypiques utilise une médiane et une MAD calculées sur une fenêtre glissante de 672 pas. Les indicateurs sont signalés, non automatiquement supprimés. Les nombres de drapeaux non retirés sont de 902 pour AEa, 6\,647 pour AEr, 893 pour Pmax et 856 pour Smax, selon le fichier de qualité.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{05_couverture_temporelle.png}
+\caption{Couverture temporelle issue des visualisations de la phase 1.}
+\label{fig:phase1-coverage}
+\end{figure}
+
+\section{Variables dérivées et analyse comportementale}
+La différenciation des compteurs fournit les consommations par intervalle. Les variables calendaires comprennent l'heure, le jour de la semaine, le statut de week-end et des encodages sinusoïdaux afin de représenter la cyclicité sans discontinuité artificielle entre 23:45 et 00:00. Les fenêtres de référence utilisent 672 pas, soit sept jours à raison de 96 intervalles par jour.
+
+Les indicateurs comportementaux exportés donnent une puissance active moyenne de 61,723 kW, un écart-type de 36,458 kW et un coefficient de variation de 0,591. Le seuil d'activation exporté vaut également 61,723 kW ; l'heure typique d'activation est 08:00, l'heure de désactivation 17:00 et la durée typique 10 heures. Ces valeurs caractérisent le comportement du compteur disponible ; elles ne doivent pas être interprétées comme une mesure indépendante d'un parc de compteurs.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\textwidth}
+\includegraphics[width=\textwidth]{01_energie_quotidienne.png}
+\caption{Énergie quotidienne.}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.48\textwidth}
+\includegraphics[width=\textwidth]{02_profil_horaire.png}
+\caption{Profil horaire.}
+\end{subfigure}
+\caption{Exemples de visualisations exploratoires de la phase 1.}
+\label{fig:phase1-exploration}
+\end{figure}
+
+\section{Synthèse de la phase 1}
+La phase 1 fournit une base temporelle exploitable mais non complète. Le principal résultat méthodologique est la séparation entre les trous courts traitables et les périodes longues manquantes, notamment août 2025. Cette distinction est propagée aux phases de prévision et de facturation : les métriques sont calculées sur les points disponibles et la couverture est exportée explicitement.

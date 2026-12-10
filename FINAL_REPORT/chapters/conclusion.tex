@@ -1,0 +1,9 @@
+\chapter{Conclusion générale}
+
+Le projet SINERT fournit une chaîne complète d'analyse énergétique : 684 fichiers sont ingérés, les données sont alignées sur une grille de 15 minutes, les grandeurs électriques sont dérivées et les défauts de qualité sont quantifiés. La phase 1 met en évidence une série exploitable mais affectée par des périodes d'absence importantes ; ces limites sont désormais visibles dans les rapports de qualité.
+
+La phase 2 compare effectivement quatorze modèles sur AEa, AEr, Pmax et Smax. Les résultats montrent qu'aucun modèle ne domine toutes les cibles : Naive\_t96 obtient le meilleur score du classement multicritère de phase 4, XGBoost est le meilleur MAPE pour Pmax et Smax, SVR pour AEa et Naive\_t96 pour AEr. La sélection finale doit donc dépendre de l'usage : précision énergétique, respect des pointes, coût de calcul ou stabilité financière.
+
+La phase 3 applique le seul tarif uniformément documenté, 0,291 TND/kWh, avec une puissance souscrite renseignée à 600 kVA. LightGBM minimise l'écart de facture sur les timestamps disponibles. Néanmoins, la couverture de 70,68\% interdit de qualifier ces montants de facture mensuelle complète. Les puissances tarifaires non fournies et les taux de pénalité non fournis n'ont pas été inventés.
+
+La contribution principale du projet est donc une base reproductible de mesure, de prévision et de simulation, accompagnée d'un tableau de bord et d'une documentation des limites. La prochaine condition de mise en production est l'exécution du benchmark continu à chaque 15 minutes, suivie d'un contrôle automatique de complétude du mois cible avant toute présentation de facture.

@@ -1,0 +1,2 @@
+model,training_time_seconds,parameter_count,parameter_source
+GRU,21.33359375300006,130112.0,tensorflow_model_count_params

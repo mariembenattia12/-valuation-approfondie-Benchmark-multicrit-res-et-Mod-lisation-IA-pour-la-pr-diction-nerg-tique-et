@@ -1,0 +1,2 @@
+model,training_time_seconds,parameter_count,parameter_source
+CNN1D,12.049853060999794,140864.0,tensorflow_model_count_params

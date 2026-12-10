@@ -1,0 +1,66 @@
+{
+  "signature": {
+    "input_sha256": "54a68164a23e782253fe5f9458923ef1fc19f74ebad7f41b51cc71b4db8a15e8",
+    "source_sha256": {
+      "src/__init__.py": "23962dc2841a5a8a02e76fc0e7551e3600df71942d3bf06d3dba80ffd9c2d746",
+      "src/benchmark_native_15min.py": "53a6fa121ea81b2a96d6c6c21011423e922384ae6aaed097e494be240a83c91d",
+      "src/benchmark_native_all_models.py": "0439d391f642cb00d26ca164af1060f90f59525915f490b6d3125aac808250be"
+    },
+    "window_size_steps": 672,
+    "horizon_steps": 96,
+    "stride_steps": 96,
+    "epochs_max": 12,
+    "batch_size": 16,
+    "early_stopping_patience": 3,
+    "models": [
+      "BiLSTM",
+      "CNN1D",
+      "CNN_LSTM",
+      "GRU",
+      "LSTM",
+      "LightGBM",
+      "Naive_t672",
+      "Naive_t96",
+      "Random_Forest",
+      "ResNet1D_TCN",
+      "SARIMAX",
+      "SVR",
+      "Transformer",
+      "XGBoost"
+    ]
+  },
+  "status": "complete",
+  "completed_models": [
+    "BiLSTM",
+    "CNN1D",
+    "CNN_LSTM",
+    "GRU",
+    "LSTM",
+    "LightGBM",
+    "Naive_t672",
+    "Naive_t96",
+    "Random_Forest",
+    "ResNet1D_TCN",
+    "SARIMAX",
+    "SVR",
+    "Transformer",
+    "XGBoost"
+  ],
+  "updated_utc": "2026-12-09T12:06:37.293496+00:00",
+  "elapsed_seconds": {
+    "BiLSTM": 19.257341156000166,
+    "CNN1D": 14.404960574000143,
+    "CNN_LSTM": 12.690766324999913,
+    "GRU": 22.892198042000018,
+    "LSTM": 21.267549636999775,
+    "LightGBM": 3174.116040733,
+    "Naive_t672": 1.5177671920000648,
+    "Naive_t96": 1.540765857000224,
+    "Random_Forest": 4781.474696775,
+    "ResNet1D_TCN": 18.241097195999828,
+    "SARIMAX": 98.80574417000025,
+    "SVR": 79.8184548069994,
+    "Transformer": 22.530332571000145,
+    "XGBoost": 1258.4870983029996
+  }
+}

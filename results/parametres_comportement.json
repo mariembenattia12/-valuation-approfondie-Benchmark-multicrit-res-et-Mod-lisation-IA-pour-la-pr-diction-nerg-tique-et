@@ -1,0 +1,10 @@
+{
+  "activation_threshold_kw": 61.72305346231827,
+  "activation_hour_typique": 8.0,
+  "desactivation_hour_typique": 17.0,
+  "duree_typique_heures": 10.0,
+  "active_power_mean_kw": 61.72305346231827,
+  "active_power_std_kw": 36.457609342769665,
+  "active_power_variance_kw2": 1329.1572789900058,
+  "active_power_coefficient_variation": 0.5906643838517632
+}

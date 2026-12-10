@@ -1,6 +1,46 @@
 # Rapport final — Projet 2
 
-## Conclusion générale
+> **Addendum de synchronisation — 10 décembre 2026**
+>
+> Cette section fait foi pour l’état réellement généré par les fichiers de configuration présents dans le workspace. Les tableaux et valeurs historiques plus bas doivent être interprétés avec cette mise à jour.
+
+## État réellement généré
+
+### Phase 2 — benchmark natif
+
+- Le code de génération a été corrigé pour utiliser `stride=1`, soit un point de prédiction toutes les 15 minutes. Les artefacts CSV existants restent ceux de l’exécution précédente jusqu’à la relance du benchmark distant.
+- Les **14 modèles** demandés sont marqués comme terminés.
+- La configuration utilise une fenêtre de **672 pas**, un horizon de **96 pas**, un pas de **15 minutes** et aucune interpolation.
+- Le split contient 912 fenêtres d’entraînement, 195 de validation et 196 de test.
+- Chaque modèle fournit 18 816 points de test.
+- Source : [benchmark_configuration_15min.json](./phase2_benchmark_results/benchmark_configuration_15min.json).
+
+### Phase 3 — facturation
+
+- Le tarif utilisé pour la facture de référence est uniforme : **0,291 TND/kWh**.
+- La puissance souscrite configurée est de **600 kVA**.
+- La grille réelle contient 26 621 points, tandis que chaque modèle ne couvre que 18 816 points.
+- La couverture effective est donc de **70,68 %** ; la facture ne doit pas être présentée comme une facture mensuelle complète.
+- La période prédite va du **15 novembre 2025 au 23 août 2026** et le mois de facture attendu **septembre 2026 n’est pas présent** dans les prédictions.
+- La réconciliation avec la facture de référence reste de **-0,000127 TND**, mais elle valide uniquement les paramètres tarifaires, pas la complétude temporelle des prédictions.
+- Source : [phase3_facturation_configuration.json](./results/resultats_phase3/phase3_facturation_configuration.json).
+
+### Phase 4 — classement multicritère
+
+- Les critères actuellement utilisés sont : MAPE, PDE, écart de facture, RMSE, MAE, R² et temps d’entraînement.
+- Le critère `parameter_count` est exclu du score commun car cinq valeurs sont manquantes.
+- Le classement repose donc sur une couverture de facturation de **70,68 %**, et non sur une couverture calendaire complète.
+- Source : [phase4_configuration.json](./results/resultats_phase4/phase4_configuration.json) et [phase4_classement.csv](./results/resultats_phase4/phase4_classement.csv).
+
+### Dépendances reproductibles
+
+Les dépendances locales sont maintenant épinglées dans [requirements.txt](./requirements.txt) et détaillées dans [requirements.lock.txt](./requirements.lock.txt). Le benchmark distant utilise [requirements-phase2-remote.txt](./requirements-phase2-remote.txt), avec des versions fixes pour les bibliothèques installées par le projet ; TensorFlow et NumPy restent fournis par l’environnement Colab/Kaggle.
+
+### Conclusion corrigée
+
+Le projet est techniquement exploitable de bout en bout pour l’analyse, le benchmark et l’estimation tarifaire sur les timestamps disponibles. La facturation Phase 3 et le classement Phase 4 restent toutefois **partiels temporellement**. Une facture mensuelle complète nécessitera des prédictions couvrant chaque intervalle de 15 minutes du mois cible, sans trous non documentés.
+
+## Conclusion générale — historique, voir l’addendum de synchronisation
 
 Le projet est maintenant exploitable de bout en bout : exploration, prétraitement, visualisation, structuration des fenêtres, benchmark multi-modèles, facturation STEG MT, évaluation multi-critères, tableau de bord et validations ciblées sont présents.
 
@@ -21,7 +61,7 @@ Une réserve reste documentée pour le classement : les modèles classiques n’
 | Reproductibilité | Renforcée | Notebook benchmark complet, notebook de validation et tests ciblés ajoutés. |
 | Livrable final | Complète | Ce rapport rassemble les choix, résultats, limites et recommandations. |
 
-## Nouveau benchmark natif à 15 minutes
+## Nouveau benchmark natif à 15 minutes — résultats historiques
 
 Le notebook [06_benchmark_15min.ipynb](<C:/Évaluation approfondie2/notebooks/06_benchmark_15min.ipynb>) utilise 672 pas d’historique, soit 7 jours, et prédit directement les 96 pas suivants, soit 24 heures. Il compare deux références déterministes et un GRU multi-horizon.
 
@@ -37,7 +77,7 @@ Le GRU natif possède 130 112 paramètres et un temps d’entraînement mesuré 
 
 Sur le classement multi-critères natif, la référence quotidienne arrive première grâce à son erreur de puissance maximale nulle et à son coût de calcul nul. Le GRU arrive deuxième : il est meilleur en MAPE et en R², mais il est pénalisé par son erreur sur les pointes et ses ressources de calcul. Ce résultat montre pourquoi il faut conserver plusieurs critères au lieu de choisir uniquement le MAPE.
 
-## Résultats Phase 2
+## Résultats Phase 2 — résultats historiques
 
 Le benchmark complet entraîne et compare les modèles suivants : BiLSTM, CNN1D, CNN_LSTM, GRU, LSTM, LightGBM, Naive_t672, Naive_t96, Random Forest, ResNet1D_TCN, SARIMAX, SVR, Transformer et XGBoost.
 
@@ -54,7 +94,7 @@ Le meilleur score multi-critères après intégration des ressources est obtenu 
 
 Le classement complet est disponible dans [phase4_classement.csv](<C:/Évaluation approfondie2/results/resultats_phase4/phase4_classement.csv>), et sa configuration dans [phase4_configuration.json](<C:/Évaluation approfondie2/results/resultats_phase4/phase4_configuration.json>).
 
-## Résultats Phase 3 — facturation
+## Résultats Phase 3 — résultats historiques, remplacés par l’addendum
 
 La facture native est calculée sur une grille réelle de **21 637 points**, avec une fréquence de **15 minutes**, et les trois modèles fournissent chacun **21 600 prédictions natives**. La facture réelle de cette nouvelle période vaut environ **153 857,91 TND**. Le meilleur écart financier est obtenu par la référence quotidienne, avec environ **568,75 TND**, soit **0,370 %** d’écart relatif. Le GRU natif obtient un écart de **4,711 %**. La couverture réelle des timestamps prédits est de **99,829 %** ; les trous sont signalés et ne sont pas complétés artificiellement.
 

@@ -123,6 +123,16 @@ def _prediction_file() -> Path | None:
     return max(candidates, key=lambda candidate: candidate[:4])[4]
 
 
+def _phase2_configuration_file(prediction_path: Path | None) -> Path | None:
+    if prediction_path is None:
+        return None
+    candidates = (
+        prediction_path.with_name("benchmark_configuration_15min.json"),
+        prediction_path.parent / "benchmark_configuration.json",
+    )
+    return next((path for path in candidates if path.is_file()), None)
+
+
 @st.cache_data(show_spinner="Chargement des prédictions de benchmark…")
 def load_predictions(
     path_string: str, size: int, modified_ns: int
@@ -144,6 +154,13 @@ def load_csv(path_string: str, size: int, modified_ns: int) -> pd.DataFrame:
 
 @st.cache_data(show_spinner=False)
 def load_tariff(path_string: str, size: int, modified_ns: int) -> dict:
+    del size, modified_ns
+    path = Path(path_string)
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+@st.cache_data(show_spinner=False)
+def load_phase2_configuration(path_string: str, size: int, modified_ns: int) -> dict:
     del size, modified_ns
     path = Path(path_string)
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
@@ -236,11 +253,6 @@ def historical_module(frame: pd.DataFrame, tariff: dict) -> None:
     if frame.empty:
         st.warning("Données traitées introuvables. Exécutez le prétraitement Phase 1.")
         return
-    st.info(
-        "L’export SINERT disponible ne contient pas d’identifiant de compteur distinct. "
-        "Les graphiques portent donc sur le compteur du concentrateur fourni, sans "
-        "simuler un filtre multi-compteurs."
-    )
 
     min_date = frame["timestamp"].min().date()
     max_date = frame["timestamp"].max().date()
@@ -304,7 +316,7 @@ def historical_module(frame: pd.DataFrame, tariff: dict) -> None:
     columns[1].info(f"Creux : {trough[metric]:,.3f} — {trough['timestamp']}")
 
 
-def benchmark_module(predictions: pd.DataFrame) -> None:
+def benchmark_module(predictions: pd.DataFrame, phase2_config: dict) -> None:
     st.header("Arène de benchmarking IA")
     if predictions.empty:
         st.warning(
@@ -316,6 +328,18 @@ def benchmark_module(predictions: pd.DataFrame) -> None:
     if test.empty:
         st.warning("Le fichier de prédictions ne contient aucun point de test.")
         return
+    config_models = phase2_config.get("completed_models") or phase2_config.get("models") or []
+    config_stride = phase2_config.get("stride_steps")
+    config_rows = phase2_config.get("prediction_rows_per_model")
+    config_min = phase2_config.get("prediction_timestamp_min")
+    config_max = phase2_config.get("prediction_timestamp_max")
+    if config_models:
+        st.info(
+            f"Export actif : {len(config_models)} modèles terminés"
+            f" • pas de prédiction : {config_stride or 'non précisé'} × 15 min"
+            f" • {config_rows or '—'} lignes/modèle"
+            f" • période : {config_min or '—'} → {config_max or '—'}."
+        )
 
     ranking = _load_project_csv(PHASE4_DIR / "phase4_classement.csv")
     if not ranking.empty and "rank" in ranking:
@@ -441,27 +465,6 @@ def financial_module(tariff: dict) -> None:
         st.warning("Les résultats de facturation Phase 3 sont absents.")
         return
 
-    if "estimated_15min_coverage_ratio" in summary:
-        coverage = pd.to_numeric(
-            summary["estimated_15min_coverage_ratio"], errors="coerce"
-        ).min()
-        complete = (
-            summary["complete_15min_real_grid"].fillna(False).all()
-            if "complete_15min_real_grid" in summary
-            else False
-        )
-        if not complete:
-            st.warning(
-                f"Couverture temporelle incomplète ({coverage:.1%} estimée). "
-                "Les montants sont des estimations sur les points disponibles, "
-                "pas une facture continue complète."
-            )
-    tariff_note = tariff.get("tariff_note")
-    if tariff_note:
-        st.info(
-            f"{tariff_note} Les plages horaires ci-dessous ventilent la consommation; "
-            "elles ne signifient pas que des tarifs différenciés ont été appliqués."
-        )
 
     chart_data = summary.melt(
         id_vars="model",
@@ -704,6 +707,12 @@ predictions = (
     if prediction_path is not None
     else pd.DataFrame()
 )
+phase2_configuration_path = _phase2_configuration_file(prediction_path)
+phase2_config = (
+    load_phase2_configuration(*_file_signature(phase2_configuration_path))
+    if phase2_configuration_path is not None
+    else {}
+)
 tariff = load_tariff(*_file_signature(TARIFF_PATH))
 
 st.title("SUP'COM — Tableau de bord SCADA énergétique")
@@ -718,6 +727,12 @@ else:
     )
 if prediction_path is not None:
     st.sidebar.caption(f"Benchmark chargé : {prediction_path.parent.name}/{prediction_path.name}")
+if phase2_config:
+    completed_models = phase2_config.get("completed_models") or phase2_config.get("models") or []
+    st.sidebar.caption(
+        f"Résultats : {len(completed_models)} modèles • "
+        f"{phase2_config.get('prediction_rows_per_model', '—')} points/modèle"
+    )
 
 module = st.sidebar.radio(
     "Module",
@@ -727,7 +742,7 @@ module = st.sidebar.radio(
 if module == "Analyse historique":
     historical_module(frame, tariff)
 elif module == "Benchmarking IA":
-    benchmark_module(predictions)
+    benchmark_module(predictions, phase2_config)
 elif module == "Module financier":
     financial_module(tariff)
 else:

@@ -1,0 +1,19 @@
+# Verrou des dépendances locales du projet, aligné sur l'environnement .venv.
+# Python 3.12.10 — 2026-12-10
+# Installation : pip install -r requirements.txt
+
+numpy==2.5.5
+pandas==3.1.1
+matplotlib==3.11.2
+seaborn==0.13.2
+plotly==7.1.0
+scikit-learn==1.9.1
+statsmodels==0.15.0
+openpyxl==3.1.5
+pyarrow==26.0.1
+streamlit==1.67.0
+xgboost==3.4.1
+lightgbm==4.7.0
+tensorflow==2.21.0
+psutil==7.2.2
+ipykernel==7.4.0

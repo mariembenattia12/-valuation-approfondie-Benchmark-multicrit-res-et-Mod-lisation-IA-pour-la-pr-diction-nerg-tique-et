@@ -1,0 +1,2 @@
+model,training_time_seconds,parameter_count,parameter_source
+SARIMAX,97.34637176700016,,statsmodels_fitted_parameters_not_counted

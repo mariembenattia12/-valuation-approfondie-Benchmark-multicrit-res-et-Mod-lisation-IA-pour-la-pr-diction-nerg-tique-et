@@ -1,0 +1,2 @@
+model,training_time_seconds,parameter_count,parameter_source
+ResNet1D_TCN,16.777247740999883,191616.0,tensorflow_model_count_params

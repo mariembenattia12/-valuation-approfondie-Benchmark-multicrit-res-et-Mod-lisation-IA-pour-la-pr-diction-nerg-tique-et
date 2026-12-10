@@ -1,0 +1,15 @@
+model,training_time_seconds,parameter_count,parameter_source
+BiLSTM,17.626681709999957,126592.0,tensorflow_model_count_params
+CNN1D,12.049853060999794,140864.0,tensorflow_model_count_params
+CNN_LSTM,10.157014427999911,151936.0,tensorflow_model_count_params
+GRU,21.33359375300006,130112.0,tensorflow_model_count_params
+LSTM,19.687575042999924,134784.0,tensorflow_model_count_params
+LightGBM,3171.879717055,,not_defined_for_classical_estimator
+Naive_t672,0.0004123939997953,0.0,deterministic_baseline
+Naive_t96,0.0003868399999191,0.0,deterministic_baseline
+Random_Forest,4779.926544815,,not_defined_for_classical_estimator
+ResNet1D_TCN,16.777247740999883,191616.0,tensorflow_model_count_params
+SARIMAX,97.34637176700016,,statsmodels_fitted_parameters_not_counted
+SVR,78.37960961399949,,not_defined_for_classical_estimator
+Transformer,21.04525492300036,149568.0,tensorflow_model_count_params
+XGBoost,1257.0307792760004,,not_defined_for_classical_estimator

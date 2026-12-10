@@ -1,0 +1,60 @@
+{
+  "features_path": "c:\\Évaluation approfondie2\\data\\processed\\sinert_features.csv",
+  "feature_columns": [
+    "AEa",
+    "AEr",
+    "Pmax",
+    "Smax",
+    "hour",
+    "day_of_week",
+    "is_weekend",
+    "hour_sin",
+    "hour_cos",
+    "day_of_week_sin",
+    "day_of_week_cos"
+  ],
+  "target_columns": [
+    "AEa",
+    "AEr",
+    "Pmax",
+    "Smax"
+  ],
+  "target_labels": [
+    "AEa",
+    "AEr",
+    "Pmax",
+    "Smax"
+  ],
+  "window_size": 672,
+  "window_stride": 96,
+  "horizon": 1,
+  "split_sizes": {
+    "train": 925,
+    "validation": 198,
+    "test": 199
+  },
+  "weather_columns": [],
+  "sarimax_exog_targets": [
+    "AEa",
+    "AEr",
+    "Pmax"
+  ],
+  "sarimax_smax_without_exog": true,
+  "deep_learning_enabled": true,
+  "models": [
+    "BiLSTM",
+    "CNN1D",
+    "CNN_LSTM",
+    "GRU",
+    "LSTM",
+    "LightGBM",
+    "Naive_t672",
+    "Naive_t96",
+    "Random_Forest",
+    "ResNet1D_TCN",
+    "SARIMAX",
+    "SVR",
+    "Transformer",
+    "XGBoost"
+  ]
+}

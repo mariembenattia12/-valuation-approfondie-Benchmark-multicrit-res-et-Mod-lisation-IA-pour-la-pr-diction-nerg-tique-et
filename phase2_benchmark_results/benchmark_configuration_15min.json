@@ -1,0 +1,75 @@
+{
+  "input_sha256": "54a68164a23e782253fe5f9458923ef1fc19f74ebad7f41b51cc71b4db8a15e8",
+  "source_sha256": {
+    "src/__init__.py": "23962dc2841a5a8a02e76fc0e7551e3600df71942d3bf06d3dba80ffd9c2d746",
+    "src/benchmark_native_15min.py": "53a6fa121ea81b2a96d6c6c21011423e922384ae6aaed097e494be240a83c91d",
+    "src/benchmark_native_all_models.py": "0439d391f642cb00d26ca164af1060f90f59525915f490b6d3125aac808250be"
+  },
+  "window_size_steps": 672,
+  "horizon_steps": 96,
+  "stride_steps": 96,
+  "epochs_max": 12,
+  "batch_size": 16,
+  "early_stopping_patience": 3,
+  "models": [
+    "BiLSTM",
+    "CNN1D",
+    "CNN_LSTM",
+    "GRU",
+    "LSTM",
+    "LightGBM",
+    "Naive_t672",
+    "Naive_t96",
+    "Random_Forest",
+    "ResNet1D_TCN",
+    "SARIMAX",
+    "SVR",
+    "Transformer",
+    "XGBoost"
+  ],
+  "native_15min_predictions": true,
+  "all_14_models_requested": true,
+  "completed_models": [
+    "BiLSTM",
+    "CNN1D",
+    "CNN_LSTM",
+    "GRU",
+    "LSTM",
+    "LightGBM",
+    "Naive_t672",
+    "Naive_t96",
+    "Random_Forest",
+    "ResNet1D_TCN",
+    "SARIMAX",
+    "SVR",
+    "Transformer",
+    "XGBoost"
+  ],
+  "features": [
+    "AEa",
+    "AEr",
+    "Pmax",
+    "Smax",
+    "EM_VIRTUAL kW sys (kW) [AVG]",
+    "EM_VIRTUAL kVA sys (kVA) [AVG]",
+    "power_factor_estimated",
+    "hour_sin",
+    "hour_cos",
+    "day_of_week_sin",
+    "day_of_week_cos"
+  ],
+  "targets": [
+    "AEa",
+    "AEr",
+    "Pmax",
+    "Smax"
+  ],
+  "split_sizes": {
+    "train": 912,
+    "validation": 195,
+    "test": 196
+  },
+  "prediction_rows_per_model": 18816,
+  "interpolation_used": false,
+  "test_timestamp_count": 18816
+}

@@ -49,8 +49,33 @@ except ImportError:  # pragma: no cover
 TARGETS = ["AEa", "AEr", "Pmax", "Smax"]
 
 
+def _expected_quarter_hour_grid(month: str) -> pd.DatetimeIndex:
+    """Return every 15-minute timestamp in the configured invoice month."""
+    period = pd.Period(month, freq="M")
+    return pd.date_range(
+        period.start_time,
+        period.end_time.floor("15min"),
+        freq="15min",
+    )
+
+
+def _invoice_month_coverage(
+    timestamps: pd.Series, expected_month: str
+) -> tuple[int, int, bool]:
+    expected = _expected_quarter_hour_grid(expected_month)
+    actual = pd.DatetimeIndex(
+        timestamps.loc[timestamps.dt.to_period("M").astype(str).eq(expected_month)]
+    ).drop_duplicates().sort_values()
+    return len(actual), len(expected), actual.equals(expected)
+
+
 def run_phase3_native(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
-    """Calculate bills without interpolation from native 15-minute outputs."""
+    """Calculate bills without interpolation from complete native 15-minute outputs.
+
+    The configured invoice month must contain every quarter-hour timestamp for
+    every model. Incomplete predictions are rejected instead of being shown as
+    a complete monthly invoice.
+    """
     root = Path(project_root).resolve()
     output_dir = root / "results" / "resultats_phase3"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -83,6 +108,27 @@ def run_phase3_native(project_root: str | Path = ".") -> dict[str, pd.DataFrame]
     tariff_metadata = json.loads(tariff_path.read_text(encoding="utf-8"))
     expected_invoice_month = tariff_metadata["invoice_reference"]["month"]
     available_prediction_months = set(test["target_timestamp"].dt.to_period("M").astype(str))
+    invoice_coverage = {
+        model_name: _invoice_month_coverage(
+            group["target_timestamp"], expected_invoice_month
+        )
+        for model_name, group in test.groupby("model", sort=True)
+    }
+    incomplete_invoice_models = {
+        model_name: coverage
+        for model_name, coverage in invoice_coverage.items()
+        if not coverage[2]
+    }
+    if incomplete_invoice_models:
+        details = ", ".join(
+            f"{model}={actual}/{expected} points"
+            for model, (actual, expected, _) in incomplete_invoice_models.items()
+        )
+        raise ValueError(
+            "Facture mensuelle refusée : le mois de référence "
+            f"{expected_invoice_month} n'est pas couvert à chaque pas de 15 minutes "
+            f"({details}). Relancer la Phase 2 avec stride=1."
+        )
 
     summary_rows: list[dict[str, object]] = []
     monthly_rows: list[pd.DataFrame] = []
@@ -212,11 +258,22 @@ def run_phase3_native(project_root: str | Path = ".") -> dict[str, pd.DataFrame]
         "prediction_expansion_method": "native_15min_predictions",
         "expected_invoice_month": expected_invoice_month,
         "invoice_period_available_in_predictions": expected_invoice_month in available_prediction_months,
+        "invoice_month_expected_points": int(next(iter(invoice_coverage.values()))[1]),
+        "invoice_month_points_by_model": {
+            model: int(coverage[0]) for model, coverage in invoice_coverage.items()
+        },
+        "invoice_month_complete_by_model": {
+            model: bool(coverage[2]) for model, coverage in invoice_coverage.items()
+        },
+        "invoice_month_complete": bool(all(coverage[2] for coverage in invoice_coverage.values())),
         "prediction_date_min": str(test["target_timestamp"].min()),
         "prediction_date_max": str(test["target_timestamp"].max()),
         "billing_is_full_calendar_coverage": bool(
             summary["complete_15min_real_grid"].all()
             and summary["complete_15min_model_predictions"].all()
+        ),
+        "billing_is_full_invoice_month": bool(
+            all(coverage[2] for coverage in invoice_coverage.values())
         ),
         "warning": (
             "Les prédictions sont natives à 15 minutes, mais la couverture réelle est inférieure à 100 % "

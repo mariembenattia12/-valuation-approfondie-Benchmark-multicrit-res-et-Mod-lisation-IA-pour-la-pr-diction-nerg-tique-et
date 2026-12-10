@@ -1,0 +1,2 @@
+model,training_time_seconds,parameter_count,parameter_source
+Naive_t672,0.000412393999795313,0.0,deterministic_baseline

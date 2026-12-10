@@ -1,0 +1,58 @@
+{
+  "source_predictions": "C:\\Évaluation approfondie2\\phase2_benchmark_results\\benchmark_predictions_all_models_15min.csv",
+  "source_billing": "C:\\Évaluation approfondie2\\results\\resultats_phase3\\phase3_facturation_resume.csv",
+  "split": "test",
+  "models": [
+    "BiLSTM",
+    "CNN1D",
+    "CNN_LSTM",
+    "GRU",
+    "LSTM",
+    "LightGBM",
+    "Naive_t672",
+    "Naive_t96",
+    "Random_Forest",
+    "ResNet1D_TCN",
+    "SARIMAX",
+    "SVR",
+    "Transformer",
+    "XGBoost"
+  ],
+  "criteria_used_for_ranking": [
+    "mape_pct",
+    "pde_pct",
+    "afacture_pct",
+    "rmse",
+    "mae",
+    "r2",
+    "training_time_seconds"
+  ],
+  "resource_criteria_excluded": [
+    "parameter_count"
+  ],
+  "criteria_weights": {
+    "mape_pct": 0.14285714285714285,
+    "pde_pct": 0.14285714285714285,
+    "afacture_pct": 0.14285714285714285,
+    "rmse": 0.14285714285714285,
+    "mae": 0.14285714285714285,
+    "r2": 0.14285714285714285,
+    "training_time_seconds": 0.14285714285714285
+  },
+  "metric_aggregation": {
+    "mape": "moyenne macro des MAPE par cible; les valeurs réelles nulles sont exclues",
+    "pde": "moyenne des erreurs relatives des pics Pmax et Smax",
+    "afacture": "score fondé sur l'écart relatif; l'écart absolu en TND est aussi exporté",
+    "mae_rmse_r2": "métriques détaillées par cible; les scores sont normalisés par cible avant leur moyenne pour éviter le biais d'échelle entre kWh, kvarh, kW et kVA",
+    "global_score": "moyenne arithmétique des critères normalisés entre 0 et 1; tous les critères inclus ont le même poids"
+  },
+  "resource_criteria_notes": {
+    "parameter_count": "5 valeur(s) manquante(s); critère exclu du score commun pour ne pas imputer une frugalité inconnue."
+  },
+  "resource_note": "Les durées d'entraînement exportées sont intégrées au score. Le nombre de paramètres est rapporté sans imputation; comme il manque pour certains modèles classiques, ce critère est exclu du score commun. Les valeurs sont signalées dans phase4_ressources.csv.",
+  "billing_is_full_calendar_coverage": false,
+  "billing_coverage_ratio": 0.7068104128319748,
+  "billing_scope": [
+    "phase2_native_15min_predictions_shared_timestamps"
+  ]
+}

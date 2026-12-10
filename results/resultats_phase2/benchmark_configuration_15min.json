@@ -1,0 +1,40 @@
+{
+  "native_15min_predictions": true,
+  "window_size_steps": 672,
+  "horizon_steps": 96,
+  "stride_steps": 96,
+  "frequency_minutes": 15,
+  "models": [
+    "Native_Naive_Daily",
+    "Native_Naive_Weekly",
+    "GRU_native_15min"
+  ],
+  "features": [
+    "AEa",
+    "AEr",
+    "Pmax",
+    "Smax",
+    "EM_VIRTUAL kW sys (kW) [AVG]",
+    "EM_VIRTUAL kVA sys (kVA) [AVG]",
+    "power_factor_estimated",
+    "hour_sin",
+    "hour_cos",
+    "day_of_week_sin",
+    "day_of_week_cos"
+  ],
+  "targets": [
+    "AEa",
+    "AEr",
+    "Pmax",
+    "Smax"
+  ],
+  "split_sizes": {
+    "train": 1047,
+    "validation": 225,
+    "test": 225
+  },
+  "prediction_rows_per_model": 21600,
+  "prediction_timestamp_min": "2026-01-13 16:45:00",
+  "prediction_timestamp_max": "2026-08-31 03:30:00",
+  "interpolation_used": false
+}

@@ -1,0 +1,2 @@
+model,training_time_seconds,parameter_count,parameter_source
+BiLSTM,17.626681709999957,126592.0,tensorflow_model_count_params
