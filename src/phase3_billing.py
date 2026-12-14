@@ -1,10 +1,8 @@
 """Exécution reproductible de la phase 3 : facturation STEG MT.
 
-Le module compare la facture calculée sur les valeurs réelles du test avec
-la facture calculée sur les prédictions de chaque modèle de la phase 2.
-Comme la phase 2 produit une prédiction à chaque fenêtre (stride 96), le
-résultat est explicitement marqué comme estimation sur l'échantillon prédit,
-et non comme facture mensuelle complète à 15 minutes.
+Le module compare les montants calculés sur les valeurs réelles et sur les
+prédictions de chaque modèle. La couverture temporelle et toute interpolation
+des timestamps absents sont consignées dans les résultats.
 """
 
 from __future__ import annotations
@@ -36,8 +34,45 @@ RAW_ACTIVE_POWER = "EM_VIRTUAL kW dmd (kW) [MAX]"
 RAW_APPARENT_POWER = "EM_VIRTUAL kVA dmd (kVA) [MAX]"
 
 
+def _timestamp_grid_coverage(timestamps: pd.Series) -> tuple[float, bool]:
+    values = pd.Series(pd.to_datetime(timestamps, errors="coerce"))
+    values = values.dropna().drop_duplicates().sort_values().reset_index(drop=True)
+    if values.empty:
+        return float("nan"), False
+
+    actual = pd.DatetimeIndex(values)
+    expected = pd.date_range(
+        actual.min().floor("15min"),
+        actual.max().ceil("15min"),
+        freq="15min",
+    )
+    on_grid = actual[actual == actual.floor("15min")]
+    coverage = len(on_grid) / len(expected)
+    return float(coverage), actual.equals(expected)
+
+
+def _prediction_coverage_metadata(
+    median_step_minutes: float,
+    is_complete_15min: bool,
+) -> tuple[str, str]:
+    if is_complete_15min:
+        return (
+            "phase2_test_predictions_complete_15min",
+            "native_15min_predictions",
+        )
+    if np.isfinite(median_step_minutes) and np.isclose(median_step_minutes, 15.0):
+        return (
+            "phase2_test_predictions_15min_with_gaps_interpolated_to_real_grid",
+            "linear_interpolation_for_missing_15min_timestamps",
+        )
+    return (
+        "phase2_sparse_predictions_interpolated_to_15min",
+        "linear_interpolation_between_sparse_predictions",
+    )
+
+
 def _phase2_results_dir(project_root: Path) -> Path:
-    """Prefer complete native benchmark exports when present."""
+    """Prefer the benchmark result directory when exports are present."""
 
     native_dir = project_root / "phase2_benchmark_results"
     if native_dir.is_dir() and any(
@@ -48,12 +83,13 @@ def _phase2_results_dir(project_root: Path) -> Path:
 
 
 def _select_phase2_predictions(phase2_dir: Path) -> Path:
-    """Sélectionne le fichier de prédictions Phase 2 le plus récent et valide.
+    """Sélectionne l'export courant à 11 modèles, sinon le dernier export valide.
 
     Les téléchargements depuis Kaggle peuvent créer des noms comme
     ``benchmark_predictions_all_models (1).csv``.  Le fichier canonique peut
     alors être plus ancien que ce téléchargement ; on choisit donc le dernier
-    fichier dont l'en-tête contient toutes les colonnes nécessaires.
+    fichier dont l'en-tête contient toutes les colonnes nécessaires, sauf si
+    l'export Kaggle courant à 11 modèles est disponible.
     """
 
     required = {
@@ -62,6 +98,11 @@ def _select_phase2_predictions(phase2_dir: Path) -> Path:
         "target_timestamp",
         *(f"{kind}_{target}" for kind in ("real", "pred") for target in TARGET_COLUMNS),
     }
+    preferred = phase2_dir / "benchmark_predictions_all_models_kaggle_11.csv"
+    if preferred.is_file():
+        columns = set(pd.read_csv(preferred, nrows=0).columns)
+        if required.issubset(columns):
+            return preferred
     candidates = sorted(
         phase2_dir.glob("benchmark_predictions_all_models*.csv"),
         key=lambda path: (path.stat().st_mtime, path.name),
@@ -138,7 +179,7 @@ def _load_complete_real_grid(
     start: pd.Timestamp,
     end: pd.Timestamp,
 ) -> pd.DataFrame:
-    """Construit la série réelle complète à 15 minutes de la période test."""
+    """Charge les observations réelles disponibles sur la période de test."""
 
     processed_path = project_root / "data" / "processed" / "sinert_features.csv"
     columns = [
@@ -320,9 +361,40 @@ def run_phase3(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
         .dropna()
     )
     median_step_minutes = float(timestamp_steps.median()) if not timestamp_steps.empty else np.nan
-    coverage_ratio = float(15 / median_step_minutes) if median_step_minutes > 0 else np.nan
+    prediction_coverages = [
+        _timestamp_grid_coverage(group["target_timestamp"])
+        for _, group in test.groupby("model", sort=True)
+    ]
+    coverage_ratio = min(
+        (coverage for coverage, _ in prediction_coverages),
+        default=float("nan"),
+    )
     is_complete_15min = bool(
-        np.isfinite(median_step_minutes) and abs(median_step_minutes - 15.0) < 1e-9
+        prediction_coverages and all(complete for _, complete in prediction_coverages)
+    )
+    _, real_timestamps_complete = _timestamp_grid_coverage(
+        complete_real_grid["target_timestamp"]
+    )
+    real_timestamps = pd.to_datetime(complete_real_grid["target_timestamp"])
+    expected_real_points = len(
+        pd.date_range(
+            real_timestamps.min().floor("15min"),
+            real_timestamps.max().ceil("15min"),
+            freq="15min",
+        )
+    )
+    real_on_grid = real_timestamps.eq(real_timestamps.dt.floor("15min"))
+    real_values_valid = np.isfinite(
+        complete_real_grid[TARGET_COLUMNS].to_numpy(dtype=float)
+    ).all(axis=1)
+    real_coverage_ratio = float(
+        (real_on_grid.to_numpy() & real_values_valid).sum() / expected_real_points
+    )
+    real_values_complete = bool(real_values_valid.all())
+    is_complete_real_grid = real_timestamps_complete and real_values_complete
+    billing_scope, prediction_expansion_method = _prediction_coverage_metadata(
+        median_step_minutes,
+        is_complete_15min,
     )
 
     summary_rows = []
@@ -358,18 +430,11 @@ def run_phase3(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
                 "billing_frequency_minutes": 15.0,
                 "median_step_minutes": median_step_minutes,
                 "estimated_15min_coverage_ratio": coverage_ratio,
-                "complete_15min_real_grid": True,
+                "real_15min_coverage_ratio": real_coverage_ratio,
+                "complete_15min_real_grid": is_complete_real_grid,
                 "complete_15min_model_predictions": is_complete_15min,
-                "billing_scope": (
-                    "phase2_test_predictions_complete_15min"
-                    if is_complete_15min
-                    else "phase2_sparse_predictions_interpolated_to_15min"
-                ),
-                "prediction_expansion_method": (
-                    "native_15min_predictions"
-                    if is_complete_15min
-                    else "linear_interpolation_between_sparse_predictions"
-                ),
+                "billing_scope": billing_scope,
+                "prediction_expansion_method": prediction_expansion_method,
             }
         )
         for kind, bill in (("real", real_bill), ("predicted", predicted_bill)):
@@ -414,29 +479,33 @@ def run_phase3(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
         "tariff_config": str(tariff_path),
         "source_predictions": str(phase2_path),
         "official_tariff_mode": official_tariff.tariff_mode,
-        "subscribed_power_kw": subscribed_power_kw,
+        "subscribed_power": subscribed_power_kw,
+        "subscribed_power_unit": (
+            "kva" if official_tariff.tariff_mode == "uniforme_facture" else "kw"
+        ),
         "test_models": sorted(test["model"].unique().tolist()),
         "test_points_per_model": int(test.groupby("model").size().min()),
         "billing_points": int(len(complete_real_grid)),
         "billing_frequency_minutes": 15.0,
         "median_step_minutes": median_step_minutes,
         "estimated_15min_coverage_ratio": coverage_ratio,
-        "complete_15min_real_grid": True,
+        "real_15min_coverage_ratio": real_coverage_ratio,
+        "complete_15min_real_grid": is_complete_real_grid,
         "complete_15min_model_predictions": is_complete_15min,
-        "prediction_expansion_method": (
-            "native_15min_predictions"
-            if is_complete_15min
-            else "linear_interpolation_between_sparse_predictions"
-        ),
+        "prediction_expansion_method": prediction_expansion_method,
+        "billing_scope": billing_scope,
         "expected_invoice_month": expected_invoice_month,
         "invoice_period_available_in_predictions": invoice_period_available,
         "prediction_date_min": str(test["target_timestamp"].min()),
         "prediction_date_max": str(test["target_timestamp"].max()),
         "warning": (
-            "La facture est calculée sur une grille complète de 15 minutes, "
-            "mais les prédictions Phase 2 originales sont espacées d'environ "
-            "un jour et ont été interpolées."
-            if not is_complete_15min
+            "Les prédictions sont espacées d'environ 15 minutes, mais certains "
+            "timestamps manquent et ont été interpolés pour l'estimation. "
+            f"La couverture réelle est de {real_coverage_ratio:.2%} et la "
+            f"couverture prédite de {coverage_ratio:.2%}; les grilles ne sont "
+            "donc pas complètes. Le mois de facture de référence n'est pas "
+            "couvert par cette période de test."
+            if not is_complete_15min or not is_complete_real_grid
             else ""
         ),
         "invoice_reconciliation_error_tnd": float(reconciliation["reconciliation_error_tnd"].iloc[0]),

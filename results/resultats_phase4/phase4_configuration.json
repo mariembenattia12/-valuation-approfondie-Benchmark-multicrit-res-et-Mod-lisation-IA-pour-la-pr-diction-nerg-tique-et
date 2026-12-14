@@ -1,23 +1,23 @@
 {
-  "source_predictions": "C:\\Évaluation approfondie2\\phase2_benchmark_results\\benchmark_predictions_all_models_15min.csv",
-  "source_billing": "C:\\Évaluation approfondie2\\results\\resultats_phase3\\phase3_facturation_resume.csv",
+  "source_predictions": "C:\\Users\\hanin\\-valuation-approfondie-Benchmark-multicrit-res-et-Mod-lisation-IA-pour-la-pr-diction-nerg-tique-et\\phase2_benchmark_results\\benchmark_predictions_all_models_kaggle_11.csv",
+  "source_billing": "C:\\Users\\hanin\\-valuation-approfondie-Benchmark-multicrit-res-et-Mod-lisation-IA-pour-la-pr-diction-nerg-tique-et\\results\\resultats_phase3\\phase3_facturation_resume.csv",
   "split": "test",
   "models": [
     "BiLSTM",
-    "CNN1D",
-    "CNN_LSTM",
+    "CNN-1D",
     "GRU",
     "LSTM",
-    "LightGBM",
-    "Naive_t672",
-    "Naive_t96",
+    "Naive_J-1",
+    "Naive_S-1",
     "Random_Forest",
-    "ResNet1D_TCN",
-    "SARIMAX",
     "SVR",
+    "TCN",
     "Transformer",
     "XGBoost"
   ],
+  "model_count": 11,
+  "complete_native_14_model_set": false,
+  "native_benchmark_configuration_applied": false,
   "criteria_used_for_ranking": [
     "mape_pct",
     "pde_pct",
@@ -47,12 +47,13 @@
     "global_score": "moyenne arithmétique des critères normalisés entre 0 et 1; tous les critères inclus ont le même poids"
   },
   "resource_criteria_notes": {
-    "parameter_count": "5 valeur(s) manquante(s); critère exclu du score commun pour ne pas imputer une frugalité inconnue."
+    "parameter_count": "3 valeur(s) manquante(s); critère exclu du score commun pour ne pas imputer une frugalité inconnue."
   },
   "resource_note": "Les durées d'entraînement exportées sont intégrées au score. Le nombre de paramètres est rapporté sans imputation; comme il manque pour certains modèles classiques, ce critère est exclu du score commun. Les valeurs sont signalées dans phase4_ressources.csv.",
-  "billing_is_full_calendar_coverage": false,
-  "billing_coverage_ratio": 0.7068104128319748,
+  "billing_test_grid_is_complete": false,
+  "prediction_timestamp_coverage_ratio": 0.992994850916058,
+  "real_data_coverage_ratio": 0.9928152317087774,
   "billing_scope": [
-    "phase2_native_15min_predictions_shared_timestamps"
+    "phase2_test_predictions_15min_with_gaps_interpolated_to_real_grid"
   ]
 }

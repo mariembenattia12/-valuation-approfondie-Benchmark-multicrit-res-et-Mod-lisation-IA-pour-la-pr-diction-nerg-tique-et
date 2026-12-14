@@ -139,7 +139,18 @@ def load_processed(path_string: str, size: int, modified_ns: int) -> pd.DataFram
 
 
 def _prediction_file() -> Path | None:
-    candidates: list[tuple[int, int, int, int, Path]] = []
+    expected_models: set[str] = set()
+    for result_path in (
+        PHASE4_DIR / "phase4_classement.csv",
+        PHASE3_DIR / "phase3_facturation_resume.csv",
+    ):
+        if result_path.is_file():
+            result_models = pd.read_csv(result_path, usecols=["model"])["model"]
+            expected_models = set(result_models.dropna().astype(str))
+            if expected_models:
+                break
+
+    candidates: list[tuple[int, int, int, int, int, int, Path]] = []
     for directory in PHASE2_DIRS:
         if not directory.is_dir():
             continue
@@ -148,25 +159,53 @@ def _prediction_file() -> Path | None:
             if not PREDICTION_COLUMNS.issubset(header):
                 continue
             inventory = pd.read_csv(path, usecols=["model", "split"])
-            model_count = int(inventory["model"].nunique())
+            models = set(inventory["model"].dropna().astype(str))
+            model_count = len(models)
             test_count = int(inventory["split"].eq("test").sum())
             native_priority = int("15min" in path.name.lower())
             candidates.append(
-                (model_count, native_priority, test_count, path.stat().st_mtime_ns, path)
+                (
+                    int(bool(expected_models) and models == expected_models),
+                    len(models.intersection(expected_models)),
+                    model_count,
+                    native_priority,
+                    test_count,
+                    path.stat().st_mtime_ns,
+                    path,
+                )
             )
     if not candidates:
         return None
-    return max(candidates, key=lambda candidate: candidate[:4])[4]
+    return max(candidates, key=lambda candidate: candidate[:6])[6]
 
 
 def _phase2_configuration_file(prediction_path: Path | None) -> Path | None:
     if prediction_path is None:
         return None
+    prediction_models = set(
+        pd.read_csv(prediction_path, usecols=["model"])["model"]
+        .dropna()
+        .astype(str)
+    )
     candidates = (
         prediction_path.with_name("benchmark_configuration_15min.json"),
         prediction_path.parent / "benchmark_configuration.json",
     )
-    return next((path for path in candidates if path.is_file()), None)
+    for path in candidates:
+        if not path.is_file():
+            continue
+        configuration = json.loads(path.read_text(encoding="utf-8"))
+        configured_models = set(
+            map(
+                str,
+                configuration.get("completed_models")
+                or configuration.get("models")
+                or [],
+            )
+        )
+        if not configured_models or configured_models == prediction_models:
+            return path
+    return None
 
 
 @st.cache_data(show_spinner="Chargement des prédictions de benchmark…")

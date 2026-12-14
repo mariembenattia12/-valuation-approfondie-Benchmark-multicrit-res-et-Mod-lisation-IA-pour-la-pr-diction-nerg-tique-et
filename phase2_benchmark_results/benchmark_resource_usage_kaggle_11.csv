@@ -1,0 +1,12 @@
+model,parameter_count,parameter_source,training_time_seconds,training_time_source
+LSTM,21668.0,keras_count_params,739.220907,recorded_during_training
+BiLSTM,13476.0,keras_count_params,622.058596,recorded_during_training
+GRU,16996.0,keras_count_params,362.403563,recorded_during_training
+CNN-1D,16740.0,keras_count_params,85.648983,recorded_during_training
+TCN,36804.0,keras_count_params,125.392476,recorded_during_training
+Transformer,81668.0,keras_count_params,292.589502,recorded_during_training
+Random_Forest,,not_comparable_classical_model,75.564607,recorded_during_training
+XGBoost,,not_comparable_classical_model,14.318322,recorded_during_training
+SVR,,not_comparable_classical_model,113.427128,recorded_during_training
+Naive_J-1,0.0,no_trainable_parameters,0.0,no_training_step
+Naive_S-1,0.0,no_trainable_parameters,0.0,no_training_step

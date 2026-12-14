@@ -151,6 +151,34 @@ def _normalise(values: pd.Series, *, higher_is_better: bool) -> pd.Series:
     return (maximum - values) / (maximum - minimum)
 
 
+def _select_predictions_for_models(
+    phase2_dir: Path,
+    expected_models: set[str],
+) -> Path:
+    latest = _select_phase2_predictions(phase2_dir)
+    candidates = [latest] + [
+        path
+        for path in sorted(
+            phase2_dir.glob("benchmark_predictions_all_models*.csv"),
+            key=lambda path: (path.stat().st_mtime, path.name),
+            reverse=True,
+        )
+        if path != latest
+    ]
+    for candidate in candidates:
+        models = set(
+            pd.read_csv(candidate, usecols=["model"])["model"]
+            .dropna()
+            .astype(str)
+            .unique()
+        )
+        if models == expected_models:
+            return candidate
+    raise ValueError(
+        "Aucun export Phase 2 ne correspond aux modèles présents dans le résumé Phase 3."
+    )
+
+
 def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
     root = Path(project_root).resolve()
     phase2_dir = _phase2_results_dir(root)
@@ -158,7 +186,15 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
     output_dir = root / "results" / "resultats_phase4"
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    predictions_path = _select_phase2_predictions(phase2_dir)
+    billing_path = phase3_dir / "phase3_facturation_resume.csv"
+    billing = pd.read_csv(billing_path)
+    if "model" not in billing.columns or billing["model"].isna().any():
+        raise ValueError("Le résumé Phase 3 doit contenir une colonne model valide.")
+    if billing["model"].duplicated().any():
+        raise ValueError("Le résumé Phase 3 doit contenir une ligne unique par modèle.")
+    billing_models = set(billing["model"].astype(str))
+
+    predictions_path = _select_predictions_for_models(phase2_dir, billing_models)
     predictions = pd.read_csv(predictions_path, parse_dates=["target_timestamp"])
     required = {
         "model",
@@ -178,11 +214,9 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
         raise ValueError("Des timestamps de test sont dupliqués pour un modèle.")
 
     model_names = set(test["model"].unique())
-    if len(model_names) != 14:
-        raise ValueError(
-            f"La Phase 4 exige les 14 modèles natifs; {len(model_names)} détectés."
-        )
     benchmark_configuration_path = phase2_dir / "benchmark_configuration_15min.json"
+    native_configuration_applied = False
+    expected_points = None
     if benchmark_configuration_path.exists():
         benchmark_configuration = json.loads(
             benchmark_configuration_path.read_text(encoding="utf-8")
@@ -192,13 +226,11 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
                 "completed_models", benchmark_configuration.get("models", [])
             )
         )
-        if expected_models and model_names != expected_models:
-            raise ValueError(
-                "Les modèles prédits ne correspondent pas aux modèles Phase 2 marqués comme terminés."
-            )
-        expected_points = benchmark_configuration.get("test_timestamp_count")
-    else:
-        expected_points = None
+        native_configuration_applied = bool(
+            expected_models and model_names == expected_models
+        )
+        if native_configuration_applied:
+            expected_points = benchmark_configuration.get("test_timestamp_count")
 
     reference_timestamps: pd.Series | None = None
     for model, group in test.groupby("model", sort=True):
@@ -295,10 +327,10 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
     aggregate = aggregate.merge(peak_wide, on="model", how="left")
     aggregate = aggregate.merge(peak_scores, on="model", how="left")
 
-    billing_path = phase3_dir / "phase3_facturation_resume.csv"
-    billing = pd.read_csv(billing_path)
     if set(billing["model"]) != model_names or billing["model"].duplicated().any():
-        raise ValueError("Le résumé Phase 3 ne contient pas une ligne unique pour chacun des 14 modèles.")
+        raise ValueError(
+            "Le résumé Phase 3 doit contenir une ligne unique pour chaque modèle exporté en Phase 2."
+        )
     billing = billing.rename(
         columns={
             "absolute_error_tnd": "afacture_abs_tnd",
@@ -312,6 +344,7 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
         "billing_scope",
         "billing_points",
         "estimated_15min_coverage_ratio",
+        "real_15min_coverage_ratio",
         "complete_15min_real_grid",
         "complete_15min_model_predictions",
     ]
@@ -384,11 +417,41 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
     matrix = ranking.set_index("model")[score_columns].rename(
         columns={column: column.replace("score_", "") for column in score_columns}
     )
-    figure, axis = plt.subplots(figsize=(11, 8))
+    matrix = matrix.rename(
+        columns={
+            "mape_pct": "MAPE",
+            "pde_pct": "PDE",
+            "afacture_pct": "Facture",
+            "rmse": "RMSE",
+            "mae": "MAE",
+            "r2": "R2",
+            "training_time_seconds": "Temps",
+        }
+    )
+    figure, axis = plt.subplots(figsize=(12, 8))
     image = axis.imshow(matrix.to_numpy(), aspect="auto", cmap="YlGnBu", vmin=0, vmax=1)
     axis.set_yticks(np.arange(len(matrix)), matrix.index)
-    axis.set_xticks(np.arange(len(matrix.columns)), matrix.columns, rotation=45, ha="right")
-    axis.set_title("Phase 4 — Scores normalisés par critère")
+    axis.set_xticks(
+        np.arange(len(matrix.columns)),
+        matrix.columns,
+        rotation=35,
+        ha="right",
+        rotation_mode="anchor",
+    )
+    axis.set_title("Phase 4 — Heatmap des scores normalises")
+    axis.set_xlabel("Critere (score eleve = meilleur)")
+    for row_index in range(len(matrix)):
+        for column_index in range(len(matrix.columns)):
+            value = matrix.iat[row_index, column_index]
+            axis.text(
+                column_index,
+                row_index,
+                f"{value:.2f}",
+                ha="center",
+                va="center",
+                color="white" if value >= 0.55 else "#172554",
+                fontsize=8,
+            )
     figure.colorbar(image, ax=axis, label="Score")
     figure.tight_layout()
     figure.savefig(output_dir / "phase4_scores_normalises.png", dpi=160)
@@ -399,6 +462,10 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
         "source_billing": str(billing_path),
         "split": "test",
         "models": sorted(test["model"].unique().tolist()),
+        "model_count": len(model_names),
+        "complete_native_14_model_set": native_configuration_applied
+        and len(model_names) == 14,
+        "native_benchmark_configuration_applied": native_configuration_applied,
         "criteria_used_for_ranking": list(criteria),
         "resource_criteria_excluded": [
             column for column in ("parameter_count", "training_time_seconds")
@@ -424,12 +491,15 @@ def run_phase4(project_root: str | Path = ".") -> dict[str, pd.DataFrame]:
             "rapporté sans imputation; comme il manque pour certains modèles classiques, ce critère est "
             "exclu du score commun. Les valeurs sont signalées dans phase4_ressources.csv."
         ),
-        "billing_is_full_calendar_coverage": bool(
+        "billing_test_grid_is_complete": bool(
             aggregate["complete_15min_real_grid"].all()
             and aggregate["complete_15min_model_predictions"].all()
         ),
-        "billing_coverage_ratio": float(
+        "prediction_timestamp_coverage_ratio": float(
             aggregate["estimated_15min_coverage_ratio"].min()
+        ),
+        "real_data_coverage_ratio": float(
+            aggregate["real_15min_coverage_ratio"].min()
         ),
         "billing_scope": sorted(aggregate["billing_scope"].dropna().unique().tolist()),
     }
